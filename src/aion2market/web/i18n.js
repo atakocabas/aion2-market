@@ -251,6 +251,39 @@ const EN = {
   "Godstone yuvası": "Godstone slots", "Azami güçlendirme": "Max enchant", "aşma +{0}": "exceed +{0}",
   "Güçlendirilemez": "Cannot be enchanted", "Elde edilişi": "Obtained from", "Takas edilebilir": "Tradable",
   "Takas edilemez": "Not tradable", "Resmi ad: {0}": "Official name: {0}",
+  // World Market comparison
+  "Dünya marketi": "World Market", "Sunucu marketi": "Server market", "ilan yok": "no listings",
+  "Dünya marketindeki en ucuz birim fiyat; hangisinden almanın daha ucuz olduğu altında":
+    "Cheapest unit price on the World Market; which market is cheaper to buy from is shown under it",
+  "Dünya marketindeki en ucuz birim fiyat; vergiler düşülünce hangisinde satmanın daha çok bıraktığı altında":
+    "Cheapest unit price on the World Market; which market leaves you more after tax when selling is shown under it",
+  "Dünya marketindeki en ucuz birim fiyat": "Cheapest unit price on the World Market",
+  "sadece dünyada": "World Market only", "dünya {0} ucuz": "World {0} cheaper", "sunucu {0} ucuz": "server {0} cheaper",
+  "aynı fiyat": "same price", "Dünya marketinde ilan yok": "No listings on the World Market",
+  "Dünya marketi: {0} · {1} ilan · {2}": "World Market: {0} · {1} listings · {2}",
+  "Satarsan eline geçen (adet): sunucu {0} (kesinti {1}) · dünya {2} (kesinti {3})":
+    "If you sell, you keep (each): server {0} ({1} fee) · World {2} ({3} fee)",
+  "dünyada sat +{0}": "sell on World +{0}", "sunucuda sat +{0}": "sell on server +{0}",
+  "<b>dünyada sat</b> (+{0})": "<b>sell on the World Market</b> (+{0})", "<b>sunucuda sat</b> (+{0})": "<b>sell on the server</b> (+{0})",
+  "Dünya marketi henüz görülmedi: oyunda dünya marketini bir kez açınca fiyatları gelir ve her sayfada sunucu marketiyle karşılaştırılır. Kendi bulamazsa sağ üstte o sunucuyu seçip 🌐 ile işaretleyebilirsin.":
+    "The World Market hasn't been seen yet: open it once in game and its prices are compared with the server market on every page. If it isn't recognised, pick that server at the top right and mark it with 🌐.",
+  "Dünya marketi karşılaştırması: alırken iki markette de vergi yok, sadece fiyat karşılaştırılır. Satarken sunucu marketi {0}, dünya marketi {1} keser; hangisinin eline daha çok bıraktığı buna göre hesaplanır.":
+    "World Market comparison: buyers pay no tax on either market, so buying compares prices alone. When selling, the server market takes {0} and the World Market {1}; which leaves you more is worked out from that.",
+  "Bu sunucuyu dünya marketi olarak işaretle": "Mark this server as the World Market",
+  "Dünya marketi işaretini kaldır": "Unmark the World Market", "Dünya marketi olarak işaretlendi": "Marked as the World Market",
+  "Dünya marketi işareti kaldırıldı": "World Market mark removed",
+  "Sunucu ↔ dünya marketi farkı": "Server ↔ World Market gap", "Yön": "Direction", "Kâr (adet)": "Profit (each)",
+  "Satılan marketin kesintisinden sonra adet başına kalan": "Left per unit after the selling market's fee",
+  "Bir marketten alıp diğerinde satınca, satılan marketin kesintisinden sonra kâr bırakan itemler: <b>{0}</b>.":
+    "Items that turn a profit when bought on one market and sold on the other, after the selling market's fee: <b>{0}</b>.",
+  "Sunucudan alıp dünyada satmak: dünya fiyatı × {0} − sunucu fiyatı. Dünyadan alıp sunucuda satmak: sunucu fiyatı × {1} − dünya fiyatı. İki tarafta da en ucuz ilan kullanılır; uydurma uç ilanlar sayılmaz. İlanlar her an değişebilir, almadan önce oyunda kontrol et.":
+    "Buy on the server, sell on the World Market: World price × {0} − server price. Buy on the World Market, sell on the server: server price × {1} − World price. The cheapest listing is used on both sides; bogus outlier listings don't count. Listings change any time, check in game before buying.",
+  "sunucudan al → dünyada sat": "buy on server → sell on World", "dünyadan al → sunucuda sat": "buy on World → sell on server",
+  "Şu an iki market arasında vergi sonrası kâr bırakan fark yok.": "No gap between the two markets pays after tax right now.",
+  "dünyada satılması gerekenlerle +{0}": "+{0} by selling the right ones on the World Market", "dünyada {0}": "World {0}",
+  " (dünya)": " (World)", "Dünya marketinden almak daha ucuz": "Cheaper to buy on the World Market", "Dünyadan al": "Buy on World",
+  "Malzeme ya da hazır kademe dünya marketinde daha ucuzsa oradan alınmış sayılır (🌐, mavi). Satış fiyatı sunucu marketinin; dünya fiyatı altında 🌐 ile yazar.":
+    "A material or ready-made tier that is cheaper on the World Market is bought there (🌐, blue). Sale prices are the server market's; the World price is shown under them with 🌐.",
 };
 const LANGS = ["tr", "en"];
 let LANG = "tr", LOC = "tr-TR", NF, PF1, PF2;

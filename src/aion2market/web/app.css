@@ -8,6 +8,7 @@
   --down: #63d6a2; --down-soft: rgba(99,214,162,.14);
   --up: #f27d8c; --up-soft: rgba(242,125,140,.14);
   --warn: #f0cf6a;
+  --world: #7fb6ff; --world-soft: rgba(127,182,255,.14);    /* the cross-server World Market */
   --radius: 12px; --r-sm: 7px;
   --display: "Marcellus", "Palatino Linotype", Georgia, serif;
   --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
@@ -383,3 +384,15 @@ aside .top + h3 { margin-top: 18px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
 }
+
+/* World Market comparison: a small tag under a price saying which market to use */
+.wb { display: block; width: max-content; margin: 3px 0 0 auto; font-size: 11px; font-weight: 600; line-height: 1.5;
+  padding: 0 7px; border-radius: 99px; white-space: nowrap; }
+td.l .wb { margin-left: 0; }
+.wb.world { background: var(--world-soft); color: var(--world); }
+.wb.server { background: var(--gold-soft); color: var(--gold); }
+.wb.same { background: var(--panel2); color: var(--muted); }
+.mats .world, .rn .via.world { color: var(--world); }
+#srvworld.on { border-color: var(--world); color: var(--world); background: var(--world-soft); }
+.worldbox { margin: 10px 0 4px; padding: 9px 12px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--panel); }
+.worldbox .k { color: var(--world); font-weight: 600; } .worldbox .wb { display: inline-block; margin: 0 0 0 6px; }

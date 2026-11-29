@@ -23,7 +23,7 @@ from importlib import resources
 from pathlib import Path
 
 from . import __version__, iteminfo, updates
-from .market import sell_fee_pct
+from .market import sell_fee_pct, world_fee_pct
 from .store import Store
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -111,7 +111,7 @@ def default_server(store: Store) -> int | None:
     home = store.home_server()
     if home:
         return home
-    servers = store.servers()
+    servers = [s for s in store.servers() if not s["world"]] or store.servers()
     return servers[0]["server_id"] if servers else None
 
 
@@ -124,12 +124,79 @@ def load_series(store: Store, server_id: int | None) -> dict[str, list[tuple[flo
     return series
 
 
+def world_compare(r: dict | None, w: dict | None, fee_pct: float, world_fee_pct: float) -> dict | None:
+    """Server market vs. World Market for one item: where it is cheaper to buy now, and where a sale nets more.
+
+    Buyers pay the listed price on both, so buying compares prices alone. Selling compares what is left after
+    each market's tax, at the price one would list at there (the cheapest listing; its 7-day average when that
+    listing is a bogus far-above-normal one)."""
+    if not w:
+        return None
+    here = bool(r and r["count"])
+    there = bool(w["count"])
+
+    def ask(x):
+        return x["typical"] if x.get("suspect") == "high" and x.get("typical") else x["price"]
+
+    out = {"price": w["price"], "count": w["count"], "ts": w["ts"], "listed": there,
+           "typical": w.get("typical"), "suspect": w.get("suspect"),
+           "buy": None, "buy_saving": None, "buy_pct": None,
+           "sell": None, "sell_net": None, "sell_net_server": None, "sell_gain": None}
+    if r and here and there:
+        a, b = r["price"], w["price"]
+        out["buy"] = "world" if b < a else "server" if a < b else "same"
+        out["buy_saving"] = round(abs(a - b))
+        out["buy_pct"] = round(abs(a - b) / max(a, b) * 100, 1)
+    elif there:
+        out["buy"] = "world"            # only the World Market has it
+    elif here:
+        out["buy"] = "server"
+    net_world = ask(w) * (1 - world_fee_pct / 100) if there else None
+    net_server = ask(r) * (1 - fee_pct / 100) if here and r else None
+    out["sell_net"] = round(net_world) if net_world is not None else None
+    out["sell_net_server"] = round(net_server) if net_server is not None else None
+    if net_world is not None and net_server is not None:
+        out["sell"] = "world" if net_world > net_server else "server"
+        out["sell_gain"] = round(abs(net_world - net_server))
+    elif net_world is not None:
+        out["sell"] = "world"
+    elif net_server is not None:
+        out["sell"] = "server"
+    return out
+
+
+def world_rows(store: Store, server_id: int | None, now: float | None = None) -> tuple[int | None, dict[str, dict]]:
+    """(World Market id, its item rows by key) to compare ``server_id`` against; nothing when that is the World
+    Market itself or it has never been seen."""
+    world = store.world_server()
+    if world is None or server_id == world:
+        return None, {}
+    rows = item_rows(store, now=now, server_id=world, compare=False)["items"]
+    return world, {r["item_key"]: r for r in rows}
+
+
 def item_rows(store: Store, now: float | None = None, server_id: int | None = None,
-              series: dict | None = None) -> dict:
+              series: dict | None = None, compare: bool = True) -> dict:
+    """Every item on ``server_id`` with its price changes; with ``compare``, each row also carries ``world``
+    (see world_compare) once the World Market has been seen."""
     now = now or time.time()
     server_id = server_id or default_server(store)
     if series is None:
         series = load_series(store, server_id)
+    out = _item_rows(store, now, server_id, series)
+    if not compare:
+        return out
+    world, wrows = world_rows(store, server_id, now)
+    fee, wfee = sell_fee_pct(store), world_fee_pct(store)
+    out.update({"world_server": world, "fee_pct": fee, "world_fee_pct": wfee})
+    if world is None:
+        return out
+    for row in out["items"]:
+        row["world"] = world_compare(row, wrows.get(row["item_key"]), fee, wfee)
+    return out
+
+
+def _item_rows(store: Store, now: float, server_id: int | None, series: dict) -> dict:
     if not series:
         return {"items": [], "latest": None, "first": None, "now": now, "server_id": server_id}
 
@@ -219,6 +286,9 @@ TEXTS = {
         "note_bottom": "30 günün dibinde",
         "note_suspect": "hatalı ilan olabilir",
         "note_sliding": "haftadır düşüyor",
+        "world_cheaper": "Dünya marketinde %{p:.0f} daha ucuz ({v})",
+        "note_world": "dünya marketinde %{p:.0f} daha ucuz",
+        "sell_world": "Dünya marketinde satmak vergi sonrası adet başı +{v} fazla bırakır",
     },
     "en": {
         "under_avg": "{p:.0f}% under its 7-day average",
@@ -238,6 +308,9 @@ TEXTS = {
         "note_bottom": "at its 30-day bottom",
         "note_suspect": "may be a mistyped listing",
         "note_sliding": "falling all week",
+        "world_cheaper": "{p:.0f}% cheaper on the World Market ({v})",
+        "note_world": "{p:.0f}% cheaper on the World Market",
+        "sell_world": "Selling on the World Market leaves +{v} more each after tax",
     },
 }
 
@@ -372,6 +445,10 @@ def deals(rows: list[dict], fee_pct: float = 12.0, lang: str = "tr") -> list[dic
             note.append({"text": text(lang, "note_suspect"), "warn": True})
         if sliding:
             note.append({"text": text(lang, "note_sliding"), "warn": True})
+        w = r.get("world")
+        if w and w["buy"] == "world" and w["buy_saving"]:
+            reasons.append(text(lang, "world_cheaper", p=w["buy_pct"], v=fmt_int(w["price"], lang)))
+            note.append({"text": text(lang, "note_world", p=w["buy_pct"]), "warn": True})
         if sliding:
             score *= DEAL_SLIDING_FACTOR
         out.append({**r, "deal": {"score": round(score, 1), "discount": round(discount * 100, 1),
@@ -380,6 +457,32 @@ def deals(rows: list[dict], fee_pct: float = 12.0, lang: str = "tr") -> list[dic
                                   "net_profit": round(net_profit),
                                   "profit_pct": round(net_profit / price * 100, 1)}})
     return sorted(out, key=lambda r: -r["deal"]["score"])
+
+
+CROSS_MIN_LISTINGS = 1      # something to buy on the cheap side
+
+
+def cross_market(rows: list[dict], fee_pct: float, world_fee_pct: float, limit: int = 60) -> list[dict]:
+    """Items that pay to buy on one market and sell on the other right now, after the selling market's tax.
+
+    Bogus far-above-normal listings are never used on either side."""
+    out = []
+    for r in rows:
+        w = r.get("world")
+        if (not w or not r["count"] or not w["count"] or r.get("suspect") == "high" or w.get("suspect") == "high"
+                or min(r["count"], w["count"]) < CROSS_MIN_LISTINGS):
+            continue
+        a, b = r["price"], w["price"]
+        to_world = b * (1 - world_fee_pct / 100) - a          # buy on the server market, sell on the World Market
+        to_server = a * (1 - fee_pct / 100) - b               # buy on the World Market, sell here
+        direction, profit, cost = ("to_world", to_world, a) if to_world >= to_server else ("to_server", to_server, b)
+        if profit <= 0:
+            continue
+        out.append({k: r[k] for k in ("item_key", "name", "official_name", "icon", "grade_name", "category",
+                                      "watched", "price", "count", "typical")}
+                   | {"world": w, "direction": direction, "profit": round(profit),
+                      "profit_pct": round(profit / cost * 100, 1)})
+    return sorted(out, key=lambda x: -x["profit_pct"])[:limit]
 
 
 SELL_PREMIUM = 0.10     # "sell": at least 10 % above the item's 7-day average ...
@@ -420,7 +523,9 @@ def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr",
         r = rows.get(key)
         if not r or not r["count"]:
             unpriced.append({"item_key": key, "name": store.name(key), "count": count,
-                             "last_price": r["price"] if r else None})
+                             "last_price": r["price"] if r else None,
+                             "world_price": r["world"]["price"]
+                             if r and r.get("world") and r["world"]["listed"] else None})
             continue
         typical, price = r.get("typical"), r["price"]
         bogus = r.get("suspect") == "high"          # a lone silly listing is not a price you can sell at
@@ -437,13 +542,22 @@ def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr",
             signal, why = "hold", text(lang, "hold", p=-premium * 100)
         else:
             signal, why = "normal", text(lang, "normal")
+        w = r.get("world")
+        world_value = round(count * w["sell_net"]) if w and w["sell_net"] is not None else None
+        if w and w["sell"] == "world" and w["sell_gain"]:
+            why += " · " + text(lang, "sell_world", v=fmt_int(w["sell_gain"], lang))
         items.append({**r, "owned": count, "premium": None if premium is None else round(premium * 100, 1),
-                      "signal": signal, "why": why,
+                      "signal": signal, "why": why, "world_value_net": world_value,
+                      "sell_where": w["sell"] if w else "server",
                       # undercut the cheapest listing by one, unless that listing is bogus
                       "suggest_price": max(1, round(sell_price) - (0 if bogus else 1)),
                       "value_net": round(count * sell_price * (1 - fee / 100))})
     return {"ts": ts, "place": place, "bag_ts": bag_ts, "warehouse_ts": wh_ts,
-            "fee_pct": fee, "server_id": sid, "weekdays": pattern, "items": items,
+            "fee_pct": fee, "world_fee_pct": world_fee_pct(store), "world_server": store.world_server(),
+            # extra Kinah from selling each item where it nets more (World Market vs. here)
+            "world_gain": sum(i["owned"] * i["world"]["sell_gain"] for i in items
+                              if i.get("world") and i["world"]["sell"] == "world" and i["world"]["sell_gain"]),
+            "server_id": sid, "weekdays": pattern, "items": items,
             "unpriced": sorted(unpriced, key=lambda u: -(u["count"])),
             "total_value": sum(i["value_net"] for i in items),
             "sell_value": sum(i["value_net"] for i in items if i["signal"] == "sell")}
@@ -498,7 +612,8 @@ def my_sales_view(store: Store, server_id: int | None = None, lang: str = "tr") 
                 "grade_name": official.get("grade_name"), "category": official.get("category"),
                 "watched": bool(r and r["watched"]),
                 "lowest": r["price"] if r and listed else None, "lowest_ts": r["ts"] if r and listed else None,
-                "market_count": r["count"] if r else 0, "_suspect": r.get("suspect") if r else None}
+                "market_count": r["count"] if r else 0, "_suspect": r.get("suspect") if r else None,
+                "world": r.get("world") if r else None}
 
     listings_ts, body = _latest_body(store, MY_SALES)
     listings = []
@@ -551,7 +666,8 @@ def my_sales_view(store: Store, server_id: int | None = None, lang: str = "tr") 
                         "pending": d.get("delivery_id") in pending,
                         "diff_pct": round((lowest - unit) / unit * 100, 1) if lowest is not None and unit else None})
     settled.sort(key=lambda x: -(x["sold"] or 0))
-    return {"server_id": sid, "fee_pct": fee,
+    return {"server_id": sid, "fee_pct": fee, "world_fee_pct": world_fee_pct(store),
+            "world_server": store.world_server(),
             "listings_ts": listings_ts, "listings": listings, "listings_total": total, "listings_net": net,
             "settled_ts": settled_ts, "settled": settled,
             "settled_total": sum(x["earnings"] for x in settled),
@@ -565,6 +681,11 @@ def _craft_prices(store: Store, server_id: int | None) -> tuple[dict, dict[str, 
     # Only items on the market now, and never a bogus far-above-normal listing as "the price".
     prices = {r["item_key"]: {"price": r["price"], "count": r["count"]} for r in rows["items"]
               if r["count"] and r.get("suspect") != "high"}
+    # A material can also be bought on the World Market (buyers pay no tax on either market).
+    for r in rows["items"]:
+        w = r.get("world")
+        if r["item_key"] in prices and w and w["listed"] and w.get("suspect") != "high":
+            prices[r["item_key"]]["world_price"] = w["price"]
     return rows, prices, detect_race(prices) or detect_race({r["item_key"]: r for r in rows["items"]})
 
 
@@ -591,6 +712,7 @@ def crafting_view(store: Store, server_id: int | None = None, lang: str = "tr") 
     recipes = singles(prices, fee, race)
 
     def decorate(x):
+        x.setdefault("world_price", prices.get(x["item_key"], {}).get("world_price"))
         x["icon"] = info.get(x["item_key"], {}).get("icon")
         x["grade_name"] = info.get(x["item_key"], {}).get("grade_name")
 
@@ -615,6 +737,7 @@ def crafting_view(store: Store, server_id: int | None = None, lang: str = "tr") 
             best_sales.append({**r, "slot": r["category"], "step": None, "craft_cost": r["cost"],
                                "market_price": r["market_price"], "sell_profit": r["profit"]})
     return {"chains": chains, "recipes": recipes, "race": race, "fee_pct": fee, "server_id": rows["server_id"],
+            "world_server": rows.get("world_server"), "world_fee_pct": rows.get("world_fee_pct"),
             "latest": rows["latest"], "best_sales": sorted(best_sales, key=lambda t: -t["sell_profit"])}
 
 
@@ -737,6 +860,7 @@ class Handler(BaseHTTPRequestHandler):
                 fee = sell_fee_pct(store)
                 return self._json({**rows, "items": deals(rows["items"], fee, lang), "fee_pct": fee,
                                    "morphs": morph_table(rows["items"], fee),
+                                   "cross": cross_market(rows["items"], fee, rows["world_fee_pct"]),
                                    "weekdays": pattern_summary(weekday_pattern(series, rows["now"]), lang),
                                    "rules": {"min_discount": DEAL_MIN_DISCOUNT * 100, "min_drop": -DEAL_MIN_DROP,
                                              "min_listings": DEAL_MIN_LISTINGS, "min_days": DEAL_MIN_DAYS}})
@@ -751,6 +875,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(crafting_view(store, server_id, lang))
             if path == "/api/servers":
                 return self._json({"servers": store.servers(), "home": store.home_server(),
+                                   "world": store.world_server(), "fee_pct": sell_fee_pct(store),
+                                   "world_fee_pct": world_fee_pct(store),
                                    "sync": sync_status(store), "npcap": npcap_status(store),
                                    "update": updates.status()})
             if path.startswith("/api/item/") and path[10:].isdigit():
@@ -783,6 +909,14 @@ class Handler(BaseHTTPRequestHandler):
             with _open() as store:
                 store.set_server_name(int(sid), name)
             return self._json({"ok": True})
+        if self.path == "/api/world-server":
+            # Marks which market server is the World Market (null: none); found by itself once captured.
+            sid = body.get("server_id")
+            if sid is not None and not str(sid).isdigit():
+                return self._json({"error": "server_id"}, 400)
+            with _open() as store:
+                store.set_world_server(None if sid is None else int(sid))
+                return self._json({"world": store.world_server()})
         if self.path == "/api/sync":
             if not isinstance(body.get("enabled"), bool):
                 return self._json({"error": "enabled"}, 400)

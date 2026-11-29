@@ -241,6 +241,20 @@ Market yanıtlarında item adı yok; adlar NCSOFT'un herkese açık resmi item v
 
 Fiyatlar marketin sunucu koduna (`game_server_id`, ör. 12306) göre ayrı tutulur. Arayüz, MCP araçları ve bildirimler varsayılan olarak senin oyun istemcinin en son kullandığı sunucuyu kullanır. Arayüzde sağ üstten başka sunucu seçilebilir ve ✎ ile sunucuya ad verilir. MCP'de `list_servers` ve fiyat araçlarının `server_id` parametresi var.
 
+### Dünya marketi (sunucu marketiyle karşılaştırma)
+
+25 Kasım 2026'dan beri oyunda sunucular arası bir **Dünya Marketi** var (aynı fraksiyon ve bölge; satış vergisi %20, sunucu marketinde %12). Uygulama onun fiyatlarını ayrı bir sunucu gibi tutar ve her sayfada sunucu marketinle karşılaştırır:
+
+- **Almak:** iki markette de alıcı vergi ödemez, sadece fiyat karşılaştırılır ("dünya %18 ucuz" / "sunucu %5 ucuz").
+- **Satmak:** her marketin en ucuz ilanı, o marketin kesintisi düşülerek karşılaştırılır ("dünyada sat +1.200").
+- **Fiyat değişimleri, Fırsatlar, Favoriler:** "Dünya marketi" sütunu ve nereden almanın ucuz olduğu.
+- **Fırsatlar:** "Sunucu ↔ dünya marketi farkı" tablosu: birinden alıp diğerinde satınca vergi sonrası kâr bırakan itemler.
+- **Envanterim, Satışlarım:** her item için hangi markette satmanın eline daha çok bıraktığı; envanter kartında toplam fark.
+- **Üretim:** malzeme ya da hazır kademe dünya marketinde daha ucuzsa oradan alınmış sayılır (🌐, mavi).
+- **Detay paneli:** dünya fiyatı ve iki marketteki net satış.
+
+Dünya marketinin istekleri henüz yakalanmadı. Servis bütün `/trade/` yanıtlarını ham olarak saklar ve yolunda ya da isteğinde "world" geçen market isteklerini dünya marketi sayar; kendi sunucu kimliği yoksa (ya da sunucu marketininkini kullanıyorsa) fiyatları `1` kimliğiyle ayrı tutulur. Tanınmazsa arayüzde sağ üstten o sunucuyu seçip 🌐 düğmesiyle işaretleyebilirsin (`meta` tablosunda `market.world_server`). Dünya marketinin kesintisi oyun kendi kurallarını gönderene kadar %20 sayılır (`market.world_fee_pct`).
+
 ### Ortak fiyat deposu
 
 Birden fazla kişi kullanıyorsa herkesin gördüğü fiyatlar ortak bir Cloudflare deposunda toplanabilir; kim marketi en son açtıysa herkes o fiyatı görür. Kurulum, kullanıcı anahtarları, ne gönderildiği ve sınırlar: [cloud/README.md](cloud/README.md).

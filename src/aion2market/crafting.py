@@ -17,10 +17,14 @@ MAX_DEPTH = 3                 # material -> its recipe -> its materials ...
 
 
 def material_cost(key: str, prices: dict[str, dict], name: str = "", _seen: frozenset = frozenset()) -> dict | None:
-    """Cheapest way to get one unit: {'price', 'via': 'market'|'odyle'|'craft'|'npc', 'via_key'}, or None."""
+    """Cheapest way to get one unit: {'price', 'via': 'market'|'world'|'odyle'|'craft'|'npc', 'via_key'}, or None.
+
+    'world' is buying it on the World Market, when its entry carries a ``world_price``."""
     options = []
     if key in prices:
         options.append((prices[key]["price"], "market", key))
+        if prices[key].get("world_price") is not None:
+            options.append((prices[key]["world_price"], "world", key))
     odyle = ODYLE_MORPHS.get(key)
     if odyle and odyle in prices:
         options.append((prices[odyle]["price"], "odyle", odyle))
@@ -56,11 +60,14 @@ def _tier(output: tuple[str, str], tries: float, attempt_cost: float | None, pre
           prices: dict[str, dict], fee_pct: float) -> dict:
     key, name = output
     market = prices.get(key, {}).get("price")
+    world = prices.get(key, {}).get("world_price")
+    buy = market if world is None or (market is not None and market <= world) else world
     prev_exact = prev_best["exact_cost"] if prev_best else 0        # unrounded, so errors don't pile up
     craft = None if attempt_cost is None or prev_exact is None else attempt_cost * tries + prev_exact
-    options = [(c, how) for c, how in ((market, "buy"), (craft, "craft")) if c is not None]
+    options = [(c, how) for c, how in ((buy, "buy"), (craft, "craft")) if c is not None]
     cost, how = min(options) if options else (None, None)
     return {
+        "world_price": world, "buy_world": how == "buy" and buy is not None and buy == world and buy != market,
         "item_key": key, "name": name, "tries": tries,
         "attempt_cost": None if attempt_cost is None else round(attempt_cost),
         "expected_material_cost": None if attempt_cost is None else round(attempt_cost * tries),
@@ -136,7 +143,8 @@ def recipes_of(key: str, prices: dict[str, dict], fee_pct: float = 12.0, race: s
             # The previous tier's result is consumed too, once per finished item (not per attempt), and
             # it costs whatever its own cheapest route does.
             prev = steps[i - 1]["result"]
-            via = {"buy": "market", "craft": "craft_npc" if npc_before else "craft"}.get(prev["best"])
+            via = {"buy": "world" if prev.get("buy_world") else "market",
+                   "craft": "craft_npc" if npc_before else "craft"}.get(prev["best"])
             materials.insert(0, {"item_key": prev["item_key"], "name": prev["name"], "qty": 1,
                                  "price": prev["exact_cost"], "via": via, "has_recipe": True})
         out.append({"profession": chain["profession"], "category": chain["slot"],
@@ -188,6 +196,8 @@ def route(steps: list[dict], lang: str = "tr") -> str:
     if final["cost"] is None:
         return "Prices missing" if en else "Fiyat eksik"
     if final["best"] == "buy":
+        if final.get("buy_world"):
+            return "Buy it ready-made on the World Market" if en else "Dünya marketinden hazır al"
         return "Buy it ready-made" if en else "Hazır al"
     first_crafted = len(steps)
     for i in range(len(steps) - 1, -1, -1):
@@ -197,7 +207,8 @@ def route(steps: list[dict], lang: str = "tr") -> str:
             break
     if first_crafted == 1:
         return f"Craft from scratch (steps 1-{len(steps)})" if en else f"Baştan üret (1-{len(steps)}. adımlar)"
-    bought = steps[first_crafted - 2]["result"]["name"]
+    prev = steps[first_crafted - 2]["result"]
+    bought = prev["name"] + ((" (World Market)" if en else " (dünya marketi)") if prev.get("buy_world") else "")
     if en:
         todo = f"step {first_crafted}" if first_crafted == len(steps) else f"steps {first_crafted}-{len(steps)}"
         return f"Buy {bought}, craft {todo}"
