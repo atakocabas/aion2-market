@@ -23,6 +23,12 @@ class HttpMessage:
         return int(parts[1]) if len(parts) > 1 and parts[0].startswith("HTTP/") else 0
 
     @property
+    def target(self) -> str:
+        """Request path with its query string ("" for a response)."""
+        parts = self.start_line.split()
+        return parts[1] if len(parts) > 1 and not parts[0].startswith("HTTP/") else ""
+
+    @property
     def path(self) -> str:
         """Request path without the query string ("" for a response)."""
         parts = self.start_line.split()

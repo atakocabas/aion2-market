@@ -1,8 +1,10 @@
-"""Turn decrypted qos-api.g.nc.com market exchanges into stored observations."""
+"""Turn decrypted market exchanges (qos-api.g.nc.com server market, api.g.nc.com World Market) into
+stored observations."""
 from __future__ import annotations
 
 import json
 import time
+import urllib.parse
 from collections import defaultdict
 from datetime import datetime
 
@@ -10,6 +12,9 @@ from .http1 import HttpMessage
 from .store import Store
 
 MARKET_HOST = "qos-api.g.nc.com"
+# The World Market's trade API is on api.g.nc.com (TLS 1.2), the server market's on qos-api.g.nc.com.
+WORLD_HOST = "api.g.nc.com"
+MARKET_HOSTS = (MARKET_HOST, WORLD_HOST)
 TRADE_PREFIX = "/trade/"                 # every trade response body is kept raw, for re-parsing later
 SALES_PREFIX = "/trade/v1.0/sales/"
 ME_PREFIX = "/trade/v1.0/me/"            # the player's own sales/earnings: stored raw for later use
@@ -17,12 +22,22 @@ SUMMARY_PATH = "/trade/v1.0/sales/valid/summary/min_unit_price"
 PAGES_PATH = "/trade/v1.0/sales/valid/pages"
 POLICIES_PATH = "/trade/v1.0/policies"
 DEFAULT_FEE_PCT = 12.0                   # policies list 10 % + 2 %; used until the game sends its own
-# World Market (cross-server, same faction and region, since 25 Nov 2026): 20 % sales tax per the patch notes.
-WORLD_FEE_PCT = 20.0
-# The World Market's requests have not been captured yet. They are recognised by "world" in the path or in a
-# request field; one that carries no server id of its own (or the server market's) is kept under this id so
-# its prices never mix with the server market's.
+# World Market (cross-server, same faction and region, since 25 Nov 2026). Its policies (captured
+# 30 Nov 2026 for game_server_id 73, "aion2global73") list 20 % + 2 %.
+WORLD_FEE_PCT = 22.0
+# Market server ids are five digits (12306 ...); the World Market's are small: 73 seen for EU Asmodians.
+WORLD_SERVER_IDS = frozenset({73})
+WORLD_MAX_ID = 999
+# A request that says "world" but carries no server id of its own (or the server market's) is kept
+# under this id so its prices never mix with the server market's.
 WORLD_FALLBACK_ID = 1
+
+
+def is_market_host(sni: str | None, host: str = MARKET_HOST) -> bool:
+    """Whether a TLS server name is one of the trade APIs (both markets by default, else ``host``)."""
+    if not sni:
+        return False
+    return sni in MARKET_HOSTS if host == MARKET_HOST else host in sni
 
 
 def sell_fee_pct(store: Store) -> float:
@@ -41,8 +56,22 @@ def world_fee_pct(store: Store) -> float:
         return WORLD_FEE_PCT
 
 
+def request_server_id(path: str, req: dict) -> int:
+    """game_server_id from a JSON body or, for GET requests, the query string; 0 if absent."""
+    value = req.get("game_server_id")
+    if value in (None, ""):
+        value = urllib.parse.parse_qs(path.partition("?")[2]).get("game_server_id", [""])[0]
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def is_world(path: str, req: dict) -> bool:
     """Whether a trade request is for the World Market rather than the own server's market."""
+    sid = request_server_id(path, req)
+    if sid in WORLD_SERVER_IDS or 0 < sid <= WORLD_MAX_ID:
+        return True
     if "world" in path.lower():
         return True
     for k, v in req.items():
@@ -71,11 +100,11 @@ def handle_exchange(store: Store, request: HttpMessage, response: HttpMessage,
     If given, ``observed`` is filled with the lowest unit price seen per item key."""
     if observed is None:
         observed = {}
-    path = request.path.partition("?")[0]
+    path, target = request.path, request.target         # target keeps the query (game_server_id on GETs)
     if not path.startswith(TRADE_PREFIX):
         return []
     if path.endswith("/policies"):
-        return _policies(store, response, is_world(request.path, {}))
+        return _policies(store, response, is_world(target, {}))
     try:
         req = json.loads(request.body or b"{}")
         resp = json.loads(response.body or b"{}")
@@ -83,17 +112,17 @@ def handle_exchange(store: Store, request: HttpMessage, response: HttpMessage,
         return []
     if not isinstance(req, dict) or not isinstance(resp, dict):
         return []
-    world = is_world(request.path, req)
+    world = is_world(target, req)
     ts = server_time(resp.get("loaded")) or now or time.time()
-    if not store.add_response(ts, request.path, request.body.decode("utf-8", "replace"), response.status,
-                              response.body.decode("utf-8", "replace")):
+    # World Market responses are stored under "<path>?game_server_id=<id>", so lookups of the server market's
+    # own /me/sales etc. (stored without a query) never pick them up.
+    stored = f"{path}?game_server_id={request_server_id(target, req)}" if world else path
+    if not store.add_response(ts, stored, request.body.decode("utf-8", "replace"),
+                              response.status, response.body.decode("utf-8", "replace")):
         return []                                           # already stored (replay)
     if response.status != 200:
         return []
-    try:
-        server_id = int(req.get("game_server_id") or 0)
-    except (TypeError, ValueError):
-        server_id = 0
+    server_id = request_server_id(target, req)
     if world:
         if not server_id or server_id == store.home_server():
             server_id = WORLD_FALLBACK_ID
@@ -101,8 +130,18 @@ def handle_exchange(store: Store, request: HttpMessage, response: HttpMessage,
             store.set_world_server(server_id)
     stamp = datetime.fromtimestamp(ts).strftime("%H:%M:%S")
 
+    # The World Market's search also asks /sales/summary/higher/min_unit_price with item-level filters; that is
+    # the cheapest among filtered listings, not the item's price, so it is only kept raw (it has not been seen
+    # succeed yet).
     if path.endswith("/sales/valid/summary/min_unit_price"):
-        rows = [(i["game_item_key"], float(i["min_unit_price"]), int(i["sale_count"])) for i in resp.get("list", [])]
+        rows = []
+        for i in resp.get("list") or []:
+            try:
+                rows.append((str(i["game_item_key"]), float(i["min_unit_price"]), int(i.get("sale_count") or 0)))
+            except (KeyError, TypeError, ValueError):
+                continue
+        if not rows:
+            return []
         store.add_snapshots(ts, server_id, rows)
         observed.update({key: price for key, price, _ in rows})
         if len(rows) == 1:

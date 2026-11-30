@@ -243,7 +243,7 @@ Fiyatlar marketin sunucu koduna (`game_server_id`, ör. 12306) göre ayrı tutul
 
 ### Dünya marketi (sunucu marketiyle karşılaştırma)
 
-25 Kasım 2026'dan beri oyunda sunucular arası bir **Dünya Marketi** var (aynı fraksiyon ve bölge; satış vergisi %20, sunucu marketinde %12). Uygulama onun fiyatlarını ayrı bir sunucu gibi tutar ve her sayfada sunucu marketinle karşılaştırır:
+25 Kasım 2026'dan beri oyunda sunucular arası bir **Dünya Marketi** var (aynı fraksiyon ve bölge; kesinti %20 + %2 = %22, sunucu marketinde %12). Uygulama onun fiyatlarını ayrı bir sunucu gibi tutar ve her sayfada sunucu marketinle karşılaştırır:
 
 - **Almak:** iki markette de alıcı vergi ödemez, sadece fiyat karşılaştırılır ("dünya %18 ucuz" / "sunucu %5 ucuz").
 - **Satmak:** her marketin en ucuz ilanı, o marketin kesintisi düşülerek karşılaştırılır ("dünyada sat +1.200").
@@ -253,7 +253,7 @@ Fiyatlar marketin sunucu koduna (`game_server_id`, ör. 12306) göre ayrı tutul
 - **Üretim:** malzeme ya da hazır kademe dünya marketinde daha ucuzsa oradan alınmış sayılır (🌐, mavi).
 - **Detay paneli:** dünya fiyatı ve iki marketteki net satış.
 
-Dünya marketinin istekleri henüz yakalanmadı. Servis bütün `/trade/` yanıtlarını ham olarak saklar ve yolunda ya da isteğinde "world" geçen market isteklerini dünya marketi sayar; kendi sunucu kimliği yoksa (ya da sunucu marketininkini kullanıyorsa) fiyatları `1` kimliğiyle ayrı tutulur. Tanınmazsa arayüzde sağ üstten o sunucuyu seçip 🌐 düğmesiyle işaretleyebilirsin (`meta` tablosunda `market.world_server`). Dünya marketinin kesintisi oyun kendi kurallarını gönderene kadar %20 sayılır (`market.world_fee_pct`).
+Yakalamaya göre (30 Kasım 2026) Dünya Marketi `api.g.nc.com` adresine **TLS 1.2** ile bağlanır (sunucu marketi `qos-api.g.nc.com`, TLS 1.3) ve `game_server_id=73` kullanır (sunucunun iç adı `aion2global73`). Servis iki adresi de dinler, TLS 1.2 (AES-GCM) bağlantılarını anahtar dosyasındaki `CLIENT_RANDOM` satırıyla çözer ve 73'ü (ya da 1000'den küçük herhangi bir kimliği) Dünya Marketi sayar. Kesinti oyunun gönderdiği kurallardan okunur (`market.world_fee_pct`, varsayılan %22). Dünya Marketi'nin `/me/` yanıtları `?game_server_id=73` ile ayrı saklanır, sunucu marketindeki satışlarının yerine geçmez. Oyunun Dünya Marketi araması `/trade/v1.0/sales/summary/higher/min_unit_price` isteğini eşya seviyesi filtreleriyle gönderir; bu, item'ın gerçek en düşük fiyatı olmadığı için sadece ham saklanır. Tanınmayan bir durumda arayüzde sağ üstten o sunucuyu seçip 🌐 düğmesiyle işaretleyebilirsin (`market.world_server`). Not: TLS'nin çözülebilmesi için bağlantının baştan görülmesi gerekir; servis oyun marketi açıkken başlatıldıysa marketi kapatıp birkaç dakika sonra yeniden aç.
 
 ### Ortak fiyat deposu
 

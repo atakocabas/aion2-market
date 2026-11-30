@@ -26,7 +26,7 @@ from pathlib import Path
 from . import alerts, exchange, iteminfo, sync
 from .http1 import HttpStream
 from .inventory import GameTracker
-from .market import MARKET_HOST, fmt_price, handle_exchange
+from .market import MARKET_HOST, fmt_price, handle_exchange, is_market_host
 from .procnet import DEFAULT_PROCESS_PATTERN, find_game_pids, game_connections
 from .reassembly import Data, Gap, StreamReassembler
 from .store import Store
@@ -64,7 +64,7 @@ class Tracker:
             conn, direction = self.conns[key], "c2s"
         elif back in self.conns:
             conn, direction = self.conns[back], "s2c"
-        elif p["payload"] and self.host in (client_hello_sni(p["payload"]) or ""):
+        elif p["payload"] and is_market_host(client_hello_sni(p["payload"]), self.host):
             conn, direction = MarketConnection(self.keylog), "c2s"
             self.conns[key] = conn
         else:
@@ -115,7 +115,7 @@ def replay(run: Path, keylog: KeyLog, store: Store, host: str = MARKET_HOST) -> 
     tracker = Tracker(keylog, store, host)
     for d in sorted(p for p in run.iterdir() if (p / "c2s.bin").exists()):
         c2s = (d / "c2s.bin").read_bytes()
-        if host not in (client_hello_sni(c2s[:4096]) or ""):
+        if not is_market_host(client_hello_sni(c2s[:4096]), host):
             continue
         conn = MarketConnection(keylog)
         lines += tracker._on_plain(conn, conn.tls.feed("c2s", c2s))
