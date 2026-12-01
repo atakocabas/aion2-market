@@ -138,3 +138,100 @@ def test_filters(link, what, layers, market, game):
     frame = bytes(head(layers))
     assert _bpf_matches(rawcap.MARKET_FILTER, link, frame) is market
     assert _bpf_matches(rawcap.GAME_FILTER, link, frame) is game
+
+
+class _FakePcapSocket:
+    """Enough of scapy's pcap socket for the real AsyncSniffer loop: frames are queued by the test."""
+    instances: list = []
+
+    def __init__(self, iface, filter):
+        from scapy.automaton import ObjectPipe
+        self.pipe = ObjectPipe()
+        self.link = {"eth": rawcap.DLT_EN10MB, "lo": rawcap.DLT_NULL}.get(iface, 999)
+        self.pcap_fd = type("Fd", (), {"datalink": lambda _, link=self.link: link})()
+        self.LL = Ether                                   # what scapy picks; RawSniffer swaps it for Frame
+        self.filter = filter
+        self.closed = False
+        _FakePcapSocket.instances.append(self)
+
+    def fileno(self):
+        return self.pipe.fileno()
+
+    def recv(self, x=0):
+        pkt = self.LL(self.pipe.recv())
+        pkt.time = T
+        return pkt
+
+    def close(self):
+        self.closed = True
+        self.pipe.close()
+
+    @staticmethod
+    def select(sockets, remain=None):
+        from scapy.automaton import ObjectPipe
+        pipes = {getattr(s, "pipe", s): s for s in sockets}
+        return [pipes[p] for p in ObjectPipe.select(list(pipes), remain)]
+
+
+@pytest.fixture
+def fake_listen(monkeypatch):
+    from scapy.all import conf
+    _FakePcapSocket.instances = []
+    monkeypatch.setattr(conf, "L2listen", _FakePcapSocket)
+    return _FakePcapSocket.instances
+
+
+def _wait_for(cond, timeout=3.0):
+    import time
+    end = time.monotonic() + timeout
+    while not cond() and time.monotonic() < end:
+        time.sleep(0.01)
+    return cond()
+
+
+def test_raw_sniffer_delivers_and_stops(fake_listen):
+    got: list[dict] = []
+    sniffer = rawcap.RawSniffer(["eth", "lo", "odd"], "tcp", got.append)
+    try:
+        assert sniffer.alive and sniffer.links == [rawcap.DLT_EN10MB, rawcap.DLT_NULL, 999]
+        eth, lo, odd = fake_listen
+        assert eth.LL is rawcap.Frame and lo.LL is rawcap.Frame
+        assert odd.LL is Ether                            # unknown link type: scapy dissects, parse_packet reads it
+        eth.pipe.send(bytes(ETH / IP(src="1.1.1.1", dst="2.2.2.2") / TCP(sport=443, dport=5) / Raw(b"e")))
+        lo.pipe.send(bytes(Loopback() / IP(src="127.0.0.1", dst="127.0.0.1") / TCP(sport=1, dport=2) / Raw(b"l")))
+        odd.pipe.send(bytes(ETH / IP(src="3.3.3.3", dst="4.4.4.4") / TCP(sport=7, dport=8) / Raw(b"o")))
+        eth.pipe.send(bytes(ETH / IP() / UDP() / Raw(b"not tcp")))
+        assert _wait_for(lambda: len(got) == 3)
+        assert sorted(p["payload"] for p in got) == [b"e", b"l", b"o"]
+        assert all(p["t"] == T for p in got)
+    finally:
+        sniffer.stop()
+    assert not sniffer.alive and all(s.closed for s in fake_listen)
+
+
+def test_raw_sniffer_stop_right_after_start(fake_listen):
+    # run_live stops the market listener immediately when the game listener fails to open.
+    for _ in range(20):
+        sniffer = rawcap.RawSniffer(["eth"], "tcp", lambda p: None)
+        sniffer.stop()
+        assert not sniffer.alive
+    assert all(s.closed for s in fake_listen)
+
+
+def test_raw_sniffer_open_failure_closes_opened(fake_listen, monkeypatch):
+    from scapy.all import conf
+
+    def listen(iface, filter):
+        if iface == "bad":
+            raise OSError("Npcap: access denied")
+        return _FakePcapSocket(iface, filter)
+    monkeypatch.setattr(conf, "L2listen", listen)
+    with pytest.raises(OSError):
+        rawcap.RawSniffer(["eth", "bad"], "tcp", lambda p: None)
+    assert len(fake_listen) == 1 and fake_listen[0].closed
+
+
+def test_parse_frame_rejects_short_tcp_header():
+    data = bytearray(bytes(ETH / IP() / TCP(sport=1, dport=2) / Raw(b"x" * 30)))
+    data[14 + 20 + 12] = 0x40                            # data offset 4 words = 16 bytes < minimum 20
+    assert rawcap.parse_frame(rawcap.DLT_EN10MB, bytes(data), T) is None

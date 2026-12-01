@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import socket
 import struct
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -97,6 +98,8 @@ def parse_frame(link: int, data: bytes, t: float) -> dict | None:
         sport, dport, seq = struct.unpack_from("!HHI", data, th)
         doff = (data[th + 12] >> 4) * 4
         flags = data[th + 13]
+        if doff < 20:
+            return None
     except (IndexError, struct.error, OSError, ValueError):
         return None                               # truncated or malformed
     return {
@@ -109,8 +112,9 @@ def parse_frame(link: int, data: bytes, t: float) -> dict | None:
 class RawSniffer:
     """Listen on the given interfaces with a BPF filter and call prn with parse_frame's dict per TCP packet.
 
-    Same lifecycle as the AsyncSniffer it wraps: started on creation, `.exception` once its thread
-    died, `.stop()`. Opening an interface raises right away (e.g. Npcap in admin-only mode).
+    Running once created; opening an interface raises right away (e.g. Npcap in admin-only mode).
+    `.alive` turns False when the capture thread ends on its own (with `.exception` when it crashed;
+    scapy drops a socket that fails without one), `.stop()` ends it and closes the Npcap handles.
     """
 
     def __init__(self, ifaces: list[str], bpf: str, prn: Callable[[dict], None]) -> None:
@@ -139,8 +143,18 @@ class RawSniffer:
             if p is not None:
                 prn(p)
 
-        self._sniffer = AsyncSniffer(opened_socket=self._sockets, prn=on_frame, store=False)
-        self._sniffer.start()
+        started = threading.Event()
+        try:
+            self._sniffer = AsyncSniffer(opened_socket=self._sockets, prn=on_frame, store=False,
+                                         started_callback=started.set)
+            self._sniffer.start()
+            # AsyncSniffer only marks itself running from inside its thread; until then stop() can't stop it.
+            while not started.wait(0.05):
+                if not self.alive:
+                    raise self._sniffer.exception or RuntimeError("paket dinleme başlamadı")
+        except BaseException:
+            self._close_sockets()
+            raise
 
     @property
     def links(self) -> list[int | None]:
@@ -150,10 +164,18 @@ class RawSniffer:
     def exception(self) -> BaseException | None:
         return getattr(self._sniffer, "exception", None)
 
+    @property
+    def alive(self) -> bool:
+        thread = self._sniffer.thread
+        return thread is not None and thread.is_alive()
+
     def stop(self) -> None:
+        """Stop listening; never raises the capture thread's own error (read `.exception` for that)."""
         try:
             if self._sniffer.running:
-                self._sniffer.stop()
+                self._sniffer.stop(join=False)
+            if self._sniffer.thread is not None:
+                self._sniffer.thread.join(2.0)
         finally:
             self._close_sockets()
 
