@@ -207,26 +207,19 @@ def run_background(db: Path, stop_file: Path, notifier=None) -> None:
 
 
 def run_live(args, store: Store) -> int:
-    from scapy.all import AsyncSniffer, conf
+    from scapy.all import conf
 
-    from .capture import parse_packet
+    from .rawcap import GAME_FILTER, MARKET_FILTER, RawSniffer
 
     keylog = KeyLog(args.keylog)
     notifier = make_notifier(args)
     tracker = Tracker(keylog, store, args.host, notifier)
     packets: queue.Queue = queue.Queue()
 
-    def on_packet(pkt):
-        p = parse_packet(pkt)
-        if p is not None:
-            packets.put(p)
-
     iface = args.iface or str(conf.iface)
     # The system default may not be where the market traffic goes (VPN, ExitLag, several network cards).
     market_ifaces = [iface] if args.iface else market_interfaces(iface, args.host)
-    sniffer = AsyncSniffer(iface=market_ifaces if len(market_ifaces) > 1 else iface, filter="tcp port 443",
-                           prn=on_packet, store=False)
-    sniffer.start()
+    sniffer = RawSniffer(market_ifaces, MARKET_FILTER, packets.put)
     # The game's own connection (inventory). With ExitLag it runs over loopback, so listen there too.
     game, game_sniffer = None, None
     if not args.no_inventory:
@@ -235,13 +228,14 @@ def run_live(args, store: Store) -> int:
         game_packets: queue.Queue = queue.Queue()
         game_ifaces = [iface] + [str(lo) for lo in [_route_iface("127.0.0.1")] if lo is not None and str(lo) != iface]
 
-        def on_game_packet(pkt):
-            p = parse_packet(pkt)
-            if p is not None and p["payload"]:
+        def on_game_packet(p):
+            if p["payload"]:                    # the filter already drops most empty IPv4 packets
                 game_packets.put(p)
-        game_sniffer = AsyncSniffer(iface=game_ifaces if len(game_ifaces) > 1 else game_ifaces[0],
-                                    filter="tcp and not port 443", prn=on_game_packet, store=False)
-        game_sniffer.start()
+        try:
+            game_sniffer = RawSniffer(game_ifaces, GAME_FILTER, on_game_packet)
+        except Exception:
+            sniffer.stop()                     # don't leave the market listener filling a queue nobody reads
+            raise
         print("Envanter: oyunun bağlantısı dinleniyor (oyuna her girişte güncellenir)")
     next_game_poll = 0.0
     print(f"Dinleniyor: {', '.join(market_ifaces)}  anahtarlar: {args.keylog}  veritabanı: {args.db}  — durdurmak için Ctrl+C")
