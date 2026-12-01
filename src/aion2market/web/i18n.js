@@ -125,6 +125,8 @@ const EN = {
   "Depo henüz yok. Bir sonraki oyuna girişte dolar.": "No warehouse yet. It fills in at your next login to the game.",
   '"Sat": fiyat 7 gün ortalamasının en az %10 üstünde ya da 7 günde en az %15 yükselmiş. "Bekle": 7 gün ortalamasının en az %10 altında. ':
     '"Sell": the price is at least 10% over its 7-day average or rose at least 15% in 7 days. "Wait": at least 10% under its 7-day average. ',
+  "Odyle ve üretim malzemeleri için: \"Sat, geri al\": fiyat bir sıçrama (7 gün ortalamasının en az %10 üstünde ve 30 günlük medyanın üstünde) ve şimdi satıp en ucuz yoldan geri almak vergi sonrası geri alma maliyetinin en az %5'i kadar kâr bırakıyor. Geri alma maliyeti 7 gün ortalamalarıyla hesaplanır: itemin kendisi ya da ona dönüşen bir üst kademe veya Odyle (verdiği adede bölünerek). Diğer durumlarda \"Üretime sakla\". ":
+    "For Odyle and crafting materials: \"Sell, buy back\": the price is a spike (at least 10% over its 7-day average and above its 30-day median) and selling now, then buying back the cheapest way, leaves at least 5% of the buy-back cost after tax. The buy-back cost uses 7-day averages: the item itself, or a higher grade or Odyle that converts into it (divided by the units it gives). Otherwise \"Keep for crafting\". ",
   "Önerilen fiyat, en ucuz ilanın 1 altı (en ucuz ilan uydurmaysa 7 gün ortalaması). Market kesintisi {0}. ":
     "The suggested price is 1 under the cheapest listing (the 7-day average if that listing is bogus). Market fee {0}. ",
   "Markette şu an ilanı olmayan {0} item listede yok: {1}.": "{0} items with no listings on the market right now aren't shown: {1}.",
@@ -164,6 +166,9 @@ const EN = {
   "markette yok": "not on market", "{0} · {1}. adım": "{0} · step {1}",
   "Şu an üretip satınca kâr eden kademe yok.": "No tier is profitable to craft and sell right now.",
   " (fiyat yok)": " (no price)", "Odyle'dan dönüştürmek daha ucuz": "Cheaper to morph from Odyle",
+  "Sat, geri al": "Sell, buy back", "Sat-al": "Rebuy", "Sakla": "Keep",
+  '{0} item "Sat" ya da "Sat, geri al" önerisinde': '{0} items marked "Sell" or "Sell, buy back"',
+  "geri alınca +{0} kâr": "+{0} profit after buying back", "Üretime sakla": "Keep for crafting", "en ucuz gün: {0}": "cheapest day: {0}",
   " (böl)": " (break down)", "Üst kademesini alıp bölmek daha ucuz (1 → 3)": "Cheaper to buy its higher grade and break it down (1 → 3)", "Marketten": "From the market",
   "{0} deneme": "{0} attempts", " (normal sonuç)": " (normal result)", "Al": "Buy", "Üret": "Craft",
   "En ucuz yol: {0}": "Cheapest route: {0}",
