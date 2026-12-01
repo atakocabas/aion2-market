@@ -244,6 +244,8 @@ details.chain[open] > summary .ch::before { content: "▾"; }
 .badge.hold { background: var(--up-soft); color: var(--up); }
 .badge.normal { background: var(--panel2); color: var(--muted); }
 .badge.check { background: rgba(240,207,106,.14); color: var(--warn); }
+.badge.rebuy { background: var(--down-soft); color: var(--down); box-shadow: inset 0 0 0 1px var(--world); }
+.badge.keep { background: var(--panel2); color: var(--muted); }
 .why { color: var(--muted); font-size: 12px; display: block; margin-top: 3px; white-space: normal; max-width: 260px; }
 .na { color: var(--dim); }
 .muted { color: var(--muted); }

@@ -180,7 +180,7 @@ function renderCross(list) {
 }
 
 /* ---------- inventory page ---------- */
-const SIGNAL_LABEL = { sell: "Sat", hold: "Bekle", normal: "Normal", check: "Kontrol et" };
+const SIGNAL_LABEL = { sell: "Sat", hold: "Bekle", normal: "Normal", check: "Kontrol et", rebuy: "Sat, geri al", keep: "Üretime sakla" };
 
 function renderInventory() {
   const sig = state.invSignal || "", place = invPlace();
@@ -214,8 +214,8 @@ function renderInventory() {
       <td>${chg(r.week.change, r.week.partial, r.week.ts)}</td>
       <td class="price">${fmt(r.value_net)}</td>
       <td class="l"><span class="badge ${r.signal}">${t(SIGNAL_LABEL[r.signal])}</span>
-        ${r.signal === "sell" || r.signal === "check" ? `<span class="muted" style="font-size:12px"> ${t("{0}'den listele", fmt(r.suggest_price))}</span>` : ""}
-        <span class="why">${esc(r.why)}</span></td>
+        ${["sell", "check", "rebuy"].includes(r.signal) ? `<span class="muted" style="font-size:12px"> ${t("{0}'den listele", fmt(r.suggest_price))}</span>` : ""}
+        <span class="why">${esc(r.why)}${r.signal === "rebuy" && invData.weekdays ? " · " + esc(t("en ucuz gün: {0}", invData.weekdays.cheapest)) : ""}</span></td>
     </tr>`;
   }).join("");
   const empty = document.getElementById("invEmpty");
