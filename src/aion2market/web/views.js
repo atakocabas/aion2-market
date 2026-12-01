@@ -15,6 +15,7 @@ const crafted = m => m.via === "craft" || m.via === "craft_npc";
 const matVia = m => m.price == null ? ["miss", t(" (fiyat yok)"), ""]
   : m.via === "npc" ? ["npc", " (NPC)", t("NPC'den alınır, fiyatı bilinmiyor")]
   : m.via === "odyle" ? ["odyle", " (Odyle)", t("Odyle'dan dönüştürmek daha ucuz")]
+  : m.via === "convert" ? ["odyle", t(" (böl)"), t("Üst kademesini alıp bölmek daha ucuz (1 → 3)")]
   : m.via === "world" ? ["world", t(" (dünya)"), t("Dünya marketinden almak daha ucuz")]
   : crafted(m) ? ["crafted", t(" (üret)"), t("Kendin üretmek marketten ucuz")] : ["", "", t("Marketten")];
 /* A material in the crafting tables: opens its own drawer on click (data-mat) and shows the item card on hover;
@@ -31,7 +32,7 @@ function renderCraft() {
   craftIntro.innerHTML = t("Her kademe için en ucuz yol: marketten <b>al</b> ya da bir önceki kademenin en ucuz yolundan <b>üret</b>.") +
     `<span class="save">${t("≈ işaretli üretim maliyeti ve kârı beklenen deneme sayısına göre hesaplanır; şansa bağlı olduğu için gerçek sonuç sapabilir.")}</span>` +
     help(craftIntro, "Nasıl hesaplanıyor?", t("Üretim maliyeti = bir denemenin malzemesi × beklenen deneme sayısı (her adımda %25 kombo ihtimali; 4. adımın normal sonucu ~1,06 denemede). " +
-      "Malzeme en ucuz yoldan hesaplanır: marketten, Odyle'dan dönüştürerek (mor) ya da kendi tarifinden üreterek (yeşil). " +
+      "Malzeme en ucuz yoldan hesaplanır: marketten, Odyle'dan ya da üst kademesinden dönüştürerek (mor) veya kendi tarifinden üreterek (yeşil). " +
       "NPC'den alınan (Bound) malzemelerin fiyatı bilinmediğinden maliyete katılmaz (+NPC). Kâr, market kesintisi ({0}) düşüldükten sonra. " +
       "Tarifler aion2.app'in crafting veritabanından (NCSOFT verisi), kombo oranları topluluğun tablosundan; şansa bağlı olduğundan gerçek maliyet sapabilir. Fiyatlar şu anki market listesi.",
       pctRaw(fee)) + (worldOn() ? " " + t("Malzeme ya da hazır kademe dünya marketinde daha ucuzsa oradan alınmış sayılır (🌐, mavi). Satış fiyatı sunucu marketinin; dünya fiyatı altında 🌐 ile yazar.") : worldHelp()));

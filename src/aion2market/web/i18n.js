@@ -30,7 +30,7 @@ const EN = {
   "Şimdi alıp 7 gün ortalamasından satarsan, market kesintisinden sonra adet başına kalan":
     "Per-unit profit if you buy now and sell at the 7-day average, after the market fee",
   "Al-sat kârı": "Flip profit", "30 gün aralığı": "30-day range", "Malzeme": "Material", "Malzeme fiyatı": "Material price",
-  "Kaynak Odyle": "Source Odyle", "Odyle fiyatı": "Odyle price", "Üretimde tasarruf": "Crafting saving",
+  "En ucuz kaynak": "Cheapest source", "Üretimde tasarruf": "Crafting saving",
   "Dönüştürüp satma kârı": "Morph-and-sell profit", "Adım": "Step", "Üretim maliyeti": "Crafting cost",
   "Market fiyatı": "Market price", "Vergi sonrası kâr": "Profit after tax", "Toplam": "Total", "Birim": "Unit",
   "Sonuç ve bir denemenin malzemesi": "Result and one attempt's materials", "Bir deneme": "One attempt",
@@ -57,13 +57,15 @@ const EN = {
   "Hedefi olan item hedefin altına inince bildirim gelir; hedefsiz favoriler 7 gün ortalamasının %20 altına inince bildirilir.":
     "Items with a target alert you when they drop below it; favorites without a target alert you when they fall 20% under their 7-day average.",
   "Puana göre": "By score", "Al-sat kârına göre": "By flip profit", "Sadece vergi sonrası kârlı olanlar": "Profitable after tax only",
-  "Odyle dönüştürme farkı": "Odyle morph margin",
-  "Odyle, aynı seviyedeki cevher, mücevher ve kütüğe 1:1 dönüştürülebilir.": "Odyle can be morphed 1:1 into the ore, gemstone and log of the same tier.",
+  "Malzeme dönüştürme farkı": "Material conversion margin",
+  "Odyle, aynı kademedeki her malzemeye 1:1 dönüşür; her malzeme (Odyle dahil) bir alt kademesinden 3 adede bölünür. Her malzeme için en ucuz kaynak:":
+    "Odyle converts 1:1 into every material of its grade; every material (Odyle included) breaks down into 3 of its next lower grade. The cheapest source for each material:",
+  "Birim maliyet": "Unit cost", ": kaynağın fiyatı ÷ verdiği adet (ör. 1 Radiant → 9 Fine).": ": the source's price ÷ the units it gives (e.g. 1 Radiant → 9 Fine).",
   "Üretim için": "For crafting",
-  ": malzeme Odyle'dan pahalıysa Odyle alıp dönüştürmek daha ucuz.": ": if the material costs more than its Odyle, buying Odyle and morphing is cheaper.",
+  ": malzeme birim maliyetten pahalıysa kaynağı alıp dönüştürmek daha ucuz.": ": if the material costs more than the unit cost, buying the source and converting is cheaper.",
   "Satış için": "For selling",
-  ": Odyle alıp dönüştürüp malzemeyi satınca market kesintisinden sonra kalan. Dönüştürmenin kendi maliyeti (varsa) hesaba katılmadı.":
-    ": what's left after the market fee when you buy Odyle, morph it and sell the material. The morph's own cost (if any) is not included.",
+  ": kaynağı alıp dönüştürüp malzemeyi satınca market kesintisinden sonra adet başı kalan; çok adet çıkıyorsa ilan sayısına dikkat. Dönüştürmenin kendi maliyeti (varsa) hesaba katılmadı.":
+    ": what's left per unit after the market fee when you buy the source, convert it and sell the material; when it gives many units, mind the listing count. The conversion's own cost (if any) is not included.",
   "Öneriler sadece geçmiş market fiyatlarına dayanır; fiyatın daha da düşmeyeceğinin garantisi yoktur. Almadan önce oyundaki ilanı kontrol et.":
     "Suggestions are based only on past market prices; there's no guarantee the price won't fall further. Check the in-game listing before buying.",
   "Üretip satınca en kârlı olanlar": "Most profitable to craft and sell",
@@ -103,16 +105,16 @@ const EN = {
   "Henüz favorin yok. Diğer sayfalarda bir item'ın ☆ işaretine tıkla ya da item'ı açıp hedef fiyat gir.":
     "No favorites yet. Click an item's ☆ on the other pages, or open an item and enter a target price.",
   // deals
-  "Şu an <b>kendi 7 günlük ortalama fiyatının en az {0} altında</b> olan ve <b>son listelemede ya da 7 günde en az {1} düşen</b> itemler. En az {2} ilanı ve {3} günlük geçmişi olmalı; uydurma uç fiyatlar sayılmaz. Sıralama: indirim × 30 günün dibine yakınlık × ilan sayısı; bir haftadır düşüşte olanlar ani düşüşlerin arkasına alınır.":
-    "Items currently <b>at least {0} under their own 7-day average</b> that <b>fell at least {1} since the last listing or over 7 days</b>. They need at least {2} listings and {3} days of history; bogus outlier prices don't count. Ranking: discount × closeness to the 30-day bottom × listings; items sliding for a week rank behind sudden dips.",
+  "Şu an <b>kendi 7 günlük ortalama fiyatının en az {0} altında</b> olan ve <b>son listelemede ya da 7 günde en az {1} düşen</b> itemler. En az {2} ilanı ve {3} günlük geçmişi olmalı; uydurma uç fiyatlar sayılmaz. Ayrıca <b>dönüştürüp satınca</b> (Odyle → aynı kademedeki malzeme 1:1, her malzeme → bir alt kademesi 1:3) vergi sonrası fiyatının en az {4} kadar kâr bırakan malzemeler de listelenir; geçmişe bakılmaz. Sıralama: indirim × 30 günün dibine yakınlık × ilan sayısı; bir haftadır düşüşte olanlar ani düşüşlerin arkasına alınır.":
+    "Items currently <b>at least {0} under their own 7-day average</b> that <b>fell at least {1} since the last listing or over 7 days</b>. They need at least {2} listings and {3} days of history; bogus outlier prices don't count. Also listed: <b>materials that, converted and sold</b> (Odyle → any material of its grade 1:1, every material → 3 of its next lower grade), leave at least {4} of their price after the fee; history doesn't matter for these. Ranking: discount × closeness to the 30-day bottom × listings; items sliding for a week rank behind sudden dips.",
   "Şu an normal fiyatının altında olan itemler: <b>{0}</b> öneri": "Items below their usual price right now: <b>{0}</b> suggestions",
   " (filtrelerle {0} tanesi gizli)": " ({0} hidden by filters)", "adet başı {0} ucuz": "{0} cheaper each",
   "Fiyatın 30 günlük aralıktaki yeri; en dipteki önce": "Where the price sits in its 30-day range; lowest first",
   "{0} getiri": "{0} return","30 günlük aralık (uç değerler hariç) {0} – {1}": "30-day range (outliers excluded) {0} – {1}",
   "Filtrelere uyan öneri yok.": "No suggestions match the filters.", "Şu an bu kurallara uyan fırsat yok.": "No deals match these rules right now.",
   "Son 30 gün: en ucuz gün <b>{0}</b>, en pahalı gün <b>{1}</b>.": "Last 30 days: cheapest day <b>{0}</b>, dearest day <b>{1}</b>.",
-  "Odyle al, {0} ucuz": "buy Odyle, {0} cheaper", "malzemeyi al": "buy the material",
-  "Odyle ve malzemelerin güncel fiyatı yok.": "No current prices for Odyle and the materials.",
+  "dönüştür, {0} ucuz": "convert, {0} cheaper", "malzemeyi al": "buy the material",
+  "Malzemelerin ve kaynaklarının güncel fiyatı yok.": "No current prices for the materials and their sources.",
   // inventory
   "{0} satılabilir item çeşidi · kesinti sonrası": "{0} sellable item types · after fee",
   '{0} item "Sat" önerisinde': '{0} items marked "Sell"', "henüz yok": "none yet",
@@ -157,11 +159,12 @@ const EN = {
   // crafting
   "Her kademe için en ucuz yol: marketten <b>al</b> ya da bir önceki kademenin en ucuz yolundan <b>üret</b>.":
     "The cheapest way to each tier: <b>buy</b> it on the market or <b>craft</b> it from the previous tier's cheapest route.",
-  "Üretim maliyeti = bir denemenin malzemesi × beklenen deneme sayısı (her adımda %25 kombo ihtimali; 4. adımın normal sonucu ~1,06 denemede). Malzeme en ucuz yoldan hesaplanır: marketten, Odyle'dan dönüştürerek (mor) ya da kendi tarifinden üreterek (yeşil). NPC'den alınan (Bound) malzemelerin fiyatı bilinmediğinden maliyete katılmaz (+NPC). Kâr, market kesintisi ({0}) düşüldükten sonra. Tarifler aion2.app'in crafting veritabanından (NCSOFT verisi), kombo oranları topluluğun tablosundan; şansa bağlı olduğundan gerçek maliyet sapabilir. Fiyatlar şu anki market listesi.":
-    "Crafting cost = one attempt's materials × expected attempts (25% combo chance per step; step 4's normal result takes ~1.06 attempts). Each material takes its cheapest route: the market, morphing from Odyle (purple) or crafting it from its own recipe (green). NPC (Bound) materials are left out of the cost because their price is unknown (+NPC). Profit is after the market fee ({0}). Recipes come from aion2.app's crafting database (NCSOFT data), combo rates from the community sheet; since it's luck-based the real cost can differ. Prices are the current market listing.",
+  "Üretim maliyeti = bir denemenin malzemesi × beklenen deneme sayısı (her adımda %25 kombo ihtimali; 4. adımın normal sonucu ~1,06 denemede). Malzeme en ucuz yoldan hesaplanır: marketten, Odyle'dan ya da üst kademesinden dönüştürerek (mor) veya kendi tarifinden üreterek (yeşil). NPC'den alınan (Bound) malzemelerin fiyatı bilinmediğinden maliyete katılmaz (+NPC). Kâr, market kesintisi ({0}) düşüldükten sonra. Tarifler aion2.app'in crafting veritabanından (NCSOFT verisi), kombo oranları topluluğun tablosundan; şansa bağlı olduğundan gerçek maliyet sapabilir. Fiyatlar şu anki market listesi.":
+    "Crafting cost = one attempt's materials × expected attempts (25% combo chance per step; step 4's normal result takes ~1.06 attempts). Each material takes its cheapest route: the market, converting from Odyle or its higher grade (purple) or crafting it from its own recipe (green). NPC (Bound) materials are left out of the cost because their price is unknown (+NPC). Profit is after the market fee ({0}). Recipes come from aion2.app's crafting database (NCSOFT data), combo rates from the community sheet; since it's luck-based the real cost can differ. Prices are the current market listing.",
   "markette yok": "not on market", "{0} · {1}. adım": "{0} · step {1}",
   "Şu an üretip satınca kâr eden kademe yok.": "No tier is profitable to craft and sell right now.",
-  " (fiyat yok)": " (no price)", "Odyle'dan dönüştürmek daha ucuz": "Cheaper to morph from Odyle", "Marketten": "From the market",
+  " (fiyat yok)": " (no price)", "Odyle'dan dönüştürmek daha ucuz": "Cheaper to morph from Odyle",
+  " (böl)": " (break down)", "Üst kademesini alıp bölmek daha ucuz (1 → 3)": "Cheaper to buy its higher grade and break it down (1 → 3)", "Marketten": "From the market",
   "{0} deneme": "{0} attempts", " (normal sonuç)": " (normal result)", "Al": "Buy", "Üret": "Craft",
   "En ucuz yol: {0}": "Cheapest route: {0}",
   "≈ işaretli üretim maliyeti ve kârı beklenen deneme sayısına göre hesaplanır; şansa bağlı olduğu için gerçek sonuç sapabilir.":

@@ -4,20 +4,22 @@ Chains (equipment): for every tier, best = min(buy it on the market, best previo
 expected material cost). Single recipes (potions, food, scrolls, materials): the cost of one craft
 against what its output sells for after the market fee.
 
-A material costs the cheapest of: buying it, buying the matching Odyle to morph (1:1), or crafting it
+A material costs the cheapest of: buying it, converting something bought (Odyle of its grade 1:1, or itself /
+Odyle of a higher grade broken down 1:3 per grade, see conversions), or crafting it
 from its own recipe. Bound shop materials come from an NPC; their price isn't known, so they count as
 0 and the result is marked.
 """
 from __future__ import annotations
 
-from .dashboard import ODYLE_MORPHS
+from . import conversions
 from .recipes import CHAINS, SINGLES, is_npc_item, recipes_for
 
 MAX_DEPTH = 3                 # material -> its recipe -> its materials ...
 
 
 def material_cost(key: str, prices: dict[str, dict], name: str = "", _seen: frozenset = frozenset()) -> dict | None:
-    """Cheapest way to get one unit: {'price', 'via': 'market'|'world'|'odyle'|'craft'|'npc', 'via_key'}, or None.
+    """Cheapest way to get one unit: {'price', 'via': 'market'|'world'|'odyle'|'convert'|'craft'|'npc', 'via_key'},
+    or None. 'odyle' is converting an Odyle, 'convert' breaking down a higher grade of the same material.
 
     'world' is buying it on the World Market, when its entry carries a ``world_price``."""
     options = []
@@ -25,9 +27,10 @@ def material_cost(key: str, prices: dict[str, dict], name: str = "", _seen: froz
         options.append((prices[key]["price"], "market", key))
         if prices[key].get("world_price") is not None:
             options.append((prices[key]["world_price"], "world", key))
-    odyle = ODYLE_MORPHS.get(key)
-    if odyle and odyle in prices:
-        options.append((prices[odyle]["price"], "odyle", odyle))
+    for src, y in conversions.sources(key):
+        if src in prices:
+            via = "odyle" if conversions.PLACE[src][0] == conversions.ODYLE else "convert"
+            options.append((prices[src]["price"] / y, via, src))
     if len(_seen) < MAX_DEPTH and key not in _seen:
         for r in recipes_for(key):
             cost, _, npc = recipe_cost(r, prices, _seen | {key})
@@ -35,7 +38,7 @@ def material_cost(key: str, prices: dict[str, dict], name: str = "", _seen: froz
                 options.append((cost / r["qty"], "craft", key) if not npc else (cost / r["qty"], "craft_npc", key))
     if not options:
         return {"price": 0.0, "via": "npc", "via_key": key} if is_npc_item(name) else None
-    price, via, via_key = min(options)
+    price, via, via_key = min(options, key=lambda o: o[0])      # ties: the first (buying it) wins
     return {"price": price, "via": via, "via_key": via_key}
 
 

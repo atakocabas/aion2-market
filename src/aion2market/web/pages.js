@@ -69,7 +69,7 @@ function renderDeals() {
                                                          && !(state.profitOnly && !(r.deal.net_profit > 0))));
   dealTable.renderHead();
   renderWeek(dealsData.weekdays);
-  renderMorphs(dealsData.morphs || []);
+  renderConversions(dealsData.conversions || []);
   renderCross(dealsData.cross || []);
   const intro = document.getElementById("dealsIntro");
   intro.innerHTML = t("Şu an normal fiyatının altında olan itemler: <b>{0}</b> öneri", rows.length) +
@@ -77,8 +77,10 @@ function renderDeals() {
     help(intro, "Nasıl seçiliyor?",
       t("Şu an <b>kendi 7 günlük ortalama fiyatının en az {0} altında</b> olan ve <b>son listelemede ya da 7 günde en az {1} düşen</b> itemler. " +
         "En az {2} ilanı ve {3} günlük geçmişi olmalı; uydurma uç fiyatlar sayılmaz. " +
+        "Ayrıca <b>dönüştürüp satınca</b> (Odyle → aynı kademedeki malzeme 1:1, her malzeme → bir alt kademesi 1:3) vergi sonrası fiyatının en az {4} kadar kâr bırakan malzemeler de listelenir; geçmişe bakılmaz. " +
         "Sıralama: indirim × 30 günün dibine yakınlık × ilan sayısı; bir haftadır düşüşte olanlar ani düşüşlerin arkasına alınır.",
-        pctRaw(rules.min_discount ?? 10), pctRaw(rules.min_drop ?? 5), rules.min_listings ?? 2, rules.min_days ?? 3));
+        pctRaw(rules.min_discount ?? 10), pctRaw(rules.min_drop ?? 5), rules.min_listings ?? 2, rules.min_days ?? 3,
+        pctRaw(rules.min_convert ?? 10)));
   document.getElementById("dealRows").innerHTML = rows.map((r, i) => {
     const d = r.deal;
     const name = r.name ? `<span class="nm ${gradeCls(r)}"${tipAttr(r.item_key)}>${esc(r.name)}</span>`
@@ -97,7 +99,7 @@ function renderDeals() {
       ${worldOn() ? worldCell(r) : ""}
       <td class="muted">${fmt(r.typical)}</td>
       <td><span class="disc">${pct(d.discount)}</span><span class="save">${t("adet başı {0} ucuz", fmt(d.saving))}</span></td>
-      <td title="${fmt(r.typical)} × ${pctRaw(100 - (dealsData.fee_pct ?? 12))} − ${fmt(r.price)}"><span class="profit ${d.net_profit > 0 ? "pos" : "neg"}">${d.net_profit > 0 ? "+" : ""}${fmt(d.net_profit)}</span>
+      <td title="${profitFormula(r)}"><span class="profit ${d.net_profit > 0 ? "pos" : "neg"}">${d.net_profit > 0 ? "+" : ""}${fmt(d.net_profit)}</span>
         <span class="save">${t("{0} getiri", pct(d.profit_pct))}</span></td>
       <td title="${t("30 günlük aralık (uç değerler hariç) {0} – {1}", fmt(r.low30), fmt(r.high30))}">
         <span class="range"><i style="left:${(d.position * 100).toFixed(0)}%"></i></span>
@@ -124,21 +126,31 @@ function renderWeek(w) {
   }).join("") + `<div class="cap">${t("Son 30 gün: en ucuz gün <b>{0}</b>, en pahalı gün <b>{1}</b>.", w.cheapest, w.dearest)}</div>`;
 }
 
-function renderMorphs(list) {
+/* The deals table's profit cell tooltip: flip at the 7-day average, or convert and sell. */
+function profitFormula(r) {
+  const keep = pctRaw(100 - (dealsData.fee_pct ?? 12)), c = r.deal.convert;
+  return r.deal.profit_via === "convert" && c
+    ? `${c.yield} × ${fmt(c.sell_price)} (${c.name}) × ${keep} − ${fmt(r.price)}`
+    : `${fmt(r.typical)} × ${keep} − ${fmt(r.price)}`;
+}
+
+function renderConversions(list) {
   const fee = dealsData.fee_pct ?? 12;
   const intro = document.getElementById("morphIntro");
-  intro.innerHTML = t("Odyle, aynı seviyedeki cevher, mücevher ve kütüğe 1:1 dönüştürülebilir.") +
+  intro.innerHTML = t("Odyle, aynı kademedeki her malzemeye 1:1 dönüşür; her malzeme (Odyle dahil) bir alt kademesinden 3 adede bölünür. Her malzeme için en ucuz kaynak:") +
     help(intro, "Nasıl hesaplanıyor?",
-      `<b>${t("Üretim için")}</b>${t(": malzeme Odyle'dan pahalıysa Odyle alıp dönüştürmek daha ucuz.")} ` +
-      `<b>${t("Satış için")}</b>${t(": Odyle alıp dönüştürüp malzemeyi satınca market kesintisinden sonra kalan. Dönüştürmenin kendi maliyeti (varsa) hesaba katılmadı.")}`);
-  const cell = it => `<div class="item"${tipAttr(it.item_key)}>${iconHtml(it.icon)}<div class="txt"><span class="nm ${gradeCls(it)}">${esc(it.name || it.item_key)}</span><span class="sub">${t("{0} ilan", it.count)}</span></div></div>`;
+      `<b>${t("Birim maliyet")}</b>${t(": kaynağın fiyatı ÷ verdiği adet (ör. 1 Radiant → 9 Fine).")} ` +
+      `<b>${t("Üretim için")}</b>${t(": malzeme birim maliyetten pahalıysa kaynağı alıp dönüştürmek daha ucuz.")} ` +
+      `<b>${t("Satış için")}</b>${t(": kaynağı alıp dönüştürüp malzemeyi satınca market kesintisinden sonra adet başı kalan; çok adet çıkıyorsa ilan sayısına dikkat. Dönüştürmenin kendi maliyeti (varsa) hesaba katılmadı.")}`);
+  const cell = (it, sub) => `<div class="item"${tipAttr(it.item_key)}>${iconHtml(it.icon)}<div class="txt"><span class="nm ${gradeCls(it)}">${esc(it.name || it.item_key)}</span><span class="sub">${sub}</span></div></div>`;
   document.getElementById("morphRows").innerHTML = list.length ? list.map(m => `<tr>
-      <td class="l">${cell(m.material)}</td><td class="price">${fmt(m.material.price)}</td>
-      <td class="l">${cell(m.odyle)}</td><td class="price">${fmt(m.odyle.price)}</td>
-      <td><span class="profit ${m.craft_saving > 0 ? "pos" : "neg"}">${m.craft_saving > 0 ? t("Odyle al, {0} ucuz", fmt(m.craft_saving)) : t("malzemeyi al")}</span></td>
-      <td title="${fmt(m.material.price)} × ${pctRaw(100 - fee)} − ${fmt(m.odyle.price)}"><span class="profit ${m.sell_profit > 0 ? "pos" : "neg"}">${m.sell_profit > 0 ? "+" : ""}${fmt(m.sell_profit)}</span>
+      <td class="l">${cell(m.material, t("{0} ilan", m.material.count))}</td><td class="price">${fmt(m.material.price)}</td>
+      <td class="l">${cell(m.source, `1 → ${m.source.yield} · ${t("{0} ilan", m.source.count)}`)}</td>
+      <td class="price" title="${fmt(m.source.price)} ÷ ${m.source.yield}">${fmt(m.unit_cost)}</td>
+      <td><span class="profit ${m.craft_saving > 0 ? "pos" : "neg"}">${m.craft_saving > 0 ? t("dönüştür, {0} ucuz", fmt(m.craft_saving)) : t("malzemeyi al")}</span></td>
+      <td title="${fmt(m.material.price)} × ${pctRaw(100 - fee)} − ${fmt(m.unit_cost)}"><span class="profit ${m.sell_profit > 0 ? "pos" : "neg"}">${m.sell_profit > 0 ? "+" : ""}${fmt(m.sell_profit)}</span>
         <span class="save">${pct(m.sell_profit_pct)}</span></td></tr>`).join("")
-    : `<tr><td colspan="6" class="empty">${t("Odyle ve malzemelerin güncel fiyatı yok.")}</td></tr>`;
+    : `<tr><td colspan="6" class="empty">${t("Malzemelerin ve kaynaklarının güncel fiyatı yok.")}</td></tr>`;
 }
 
 /* Buy on one market, sell on the other: what's left per unit after the selling market's tax. */

@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
 
-from . import __version__, iteminfo, updates
+from . import __version__, conversions, iteminfo, updates
 from .market import sell_fee_pct, world_fee_pct
 from .store import Store
 
@@ -261,6 +261,7 @@ DEAL_MIN_LISTINGS = 2         # something to actually buy
 DEAL_MIN_DAYS = 3.0           # enough history for "normal" to mean something
 DEAL_FULL_LIQUIDITY = 10      # listings at which liquidity stops adding to the score
 DEAL_SLIDING_FACTOR = 0.6     # a week-long slide may not have bottomed yet; sudden dips rank first
+DEAL_MIN_CONVERT = 0.10       # or: converting it and selling the result leaves >= 10 % of its price after the fee
 
 
 WEEKDAYS = {"tr": ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"],
@@ -289,6 +290,8 @@ TEXTS = {
         "world_cheaper": "Dünya marketinde %{p:.0f} daha ucuz ({v})",
         "note_world": "dünya marketinde %{p:.0f} daha ucuz",
         "sell_world": "Dünya marketinde satmak vergi sonrası adet başı +{v} fazla bırakır",
+        "convert": "{n} × {name} yapıp satarsan vergi sonrası adet başı +{v}",
+        "note_convert": "→ {n} × {name}",
     },
     "en": {
         "under_avg": "{p:.0f}% under its 7-day average",
@@ -311,6 +314,8 @@ TEXTS = {
         "world_cheaper": "{p:.0f}% cheaper on the World Market ({v})",
         "note_world": "{p:.0f}% cheaper on the World Market",
         "sell_world": "Selling on the World Market leaves +{v} more each after tax",
+        "convert": "turned into {n} × {name} and sold, nets +{v} each after tax",
+        "note_convert": "→ {n} × {name}",
     },
 }
 
@@ -370,65 +375,130 @@ def pattern_summary(pattern: list[float | None], lang: str = "tr") -> dict | Non
             "cheapest_day": lo_day, "dearest_day": hi_day, "spread": round(hi - lo, 1)}
 
 
-# Odyle can be morphed 1:1 into the matching ore / gemstone / log (from the community crafting sheet).
-ODYLE_MORPHS = {
-    "610620014": "610610014", "610660030": "610610014", "610660029": "610610014", "610660028": "610610014",
-    "610620015": "610610015", "610660033": "610610015", "610660032": "610610015", "610660031": "610610015",
-    "610620016": "610610016", "610660036": "610610016", "610660035": "610610016", "610660034": "610610016",
-    "610650018": "610610016",
-}
+def sell_price(r: dict | None) -> float | None:
+    """What one unit sells for now: the cheapest listing, or its 7-day average when that listing is a bogus
+    far-above-normal one; None when nobody lists it (no current price to undercut)."""
+    if not r or not r["count"]:
+        return None
+    return r.get("typical") if r.get("suspect") == "high" else r["price"]
 
 
-def morph_table(rows: list[dict], fee_pct: float) -> list[dict]:
-    """Material vs. its Odyle: whether morphing beats buying it (for crafting) or yields a profit (for selling)."""
+def cheapest_source(key: str, by_key: dict[str, dict]) -> tuple[dict, int, float] | None:
+    """(source row, units of ``key`` per source, cost per unit of ``key``) of the cheapest listed item that
+    converts into ``key`` (see conversions), or None."""
+    best = None
+    for src, y in conversions.sources(key):
+        r = by_key.get(src)
+        if r and r["count"] and r.get("suspect") != "high" and (best is None or r["price"] / y < best[2]):
+            best = (r, y, r["price"] / y)
+    return best
+
+
+def best_output(key: str, by_key: dict[str, dict], fee_pct: float) -> tuple[dict, int, float] | None:
+    """(output row, units per ``key``, what they sell for after the fee) of the most valuable thing ``key``
+    converts into, among items listed now; None when nothing it converts into is listed."""
+    best = None
+    for dst, y in conversions.outputs(key):
+        r = by_key.get(dst)
+        price = sell_price(r)
+        if r and price:
+            net = price * y * (1 - fee_pct / 100)
+            if best is None or net > best[2]:
+                best = (r, y, net)
+    return best
+
+
+def _label(r: dict) -> str:
+    return r.get("name") or r.get("official_name") or r["item_key"]
+
+
+def _brief(r: dict) -> dict:
+    return {k: r.get(k) for k in ("item_key", "name", "price", "count", "icon", "grade_name")}
+
+
+def conversion_table(rows: list[dict], fee_pct: float) -> list[dict]:
+    """Every crafting material vs. the cheapest thing that converts into it (Odyle of its grade, or itself /
+    Odyle a grade or more higher, broken down): whether converting beats buying it (for crafting) or leaves a
+    profit after selling it (per unit of the material)."""
     by_key = {r["item_key"]: r for r in rows}
     out = []
-    for mat_key, odyle_key in ODYLE_MORPHS.items():
-        mat, odyle = by_key.get(mat_key), by_key.get(odyle_key)
-        if not mat or not odyle or not mat["count"] or not odyle["count"]:
+    for key in conversions.PLACE:
+        mat = by_key.get(key)
+        src = cheapest_source(key, by_key)
+        sell = sell_price(mat)
+        if not mat or not sell or not src:
             continue
-        sell_net = mat["price"] * (1 - fee_pct / 100) - odyle["price"]
-        out.append({"material": {k: mat[k] for k in ("item_key", "name", "price", "count", "icon", "grade_name")},
-                    "odyle": {k: odyle[k] for k in ("item_key", "name", "price", "count", "icon", "grade_name")},
-                    "craft_saving": round(mat["price"] - odyle["price"]),      # buy Odyle + morph instead
-                    "sell_profit": round(sell_net),                            # buy Odyle, morph, sell material
-                    "sell_profit_pct": round(sell_net / odyle["price"] * 100, 1)})
+        srow, y, unit = src
+        sell_net = sell * (1 - fee_pct / 100) - unit
+        out.append({"material": _brief(mat), "source": {**_brief(srow), "yield": y},
+                    "unit_cost": round(unit, 1),
+                    "craft_saving": round(mat["price"] - unit),       # convert instead of buying it
+                    "sell_profit": round(sell_net),                   # buy the source, convert, sell
+                    "sell_profit_pct": round(sell_net / unit * 100, 1)})
     return sorted(out, key=lambda m: -m["sell_profit_pct"])
 
 
 def deals(rows: list[dict], fee_pct: float = 12.0, lang: str = "tr") -> list[dict]:
-    """Items currently cheap compared with their own recent history, best first.
+    """Items worth buying now, best first. Two kinds, an item can be both:
 
-    score = discount % x closeness to the 30-day bottom (1.0-1.5) x liquidity (0.5-1.0),
-    x DEAL_SLIDING_FACTOR when the price has been sliding all week"""
+    dip: cheap compared with its own recent history (the rules above);
+      score = discount % x closeness to the 30-day bottom (1.0-1.5) x liquidity (0.5-1.0),
+      x DEAL_SLIDING_FACTOR when the price has been sliding all week
+    convert: a crafting material that, converted (see conversions) and sold at today's prices, leaves at least
+      DEAL_MIN_CONVERT after the fee; a sure exit, so it scores like a dip at the bottom:
+      share under the conversion value % x 1.5 x liquidity (0.5-1.0)"""
+    by_key = {r["item_key"]: r for r in rows}
     out = []
     for r in rows:
         typical, price = r.get("typical"), r["price"]
-        if (not r["count"] or r["count"] < DEAL_MIN_LISTINGS or r.get("suspect") == "high"
-                or not typical or r.get("history_days", 0) < DEAL_MIN_DAYS):
+        if not r["count"] or r["count"] < DEAL_MIN_LISTINGS or r.get("suspect") == "high":
             continue
-        discount = (typical - price) / typical
-        drops = [c for c in (r["prev"]["change"], r["week"]["change"]) if c is not None]
-        if discount < DEAL_MIN_DISCOUNT or not drops or min(drops) > DEAL_MIN_DROP:
+        conv = best_output(r["item_key"], by_key, fee_pct)
+        conv_profit = conv[2] - price if conv else None
+        convert = conv_profit is not None and conv_profit >= price * DEAL_MIN_CONVERT
+        dip = bool(typical) and r.get("history_days", 0) >= DEAL_MIN_DAYS
+        if dip:
+            discount = (typical - price) / typical
+            drops = [c for c in (r["prev"]["change"], r["week"]["change"]) if c is not None]
+            dip = discount >= DEAL_MIN_DISCOUNT and bool(drops) and min(drops) <= DEAL_MIN_DROP
+        if not dip and not convert:
             continue
         low, high = r.get("low30"), r.get("high30")
         position = 0.0 if not low or high is None or high <= low else max(0.0, min(1.0, (price - low) / (high - low)))
         liquidity = min(1.0, r["count"] / DEAL_FULL_LIQUIDITY)
-        score = discount * 100 * (1.5 - 0.5 * position) * (0.5 + 0.5 * liquidity)
-        reasons = [text(lang, "under_avg", p=discount * 100)]
+        # The whole last week already well under the month's median: a slide, not a dip.
+        sliding = bool(typical and r.get("median30") and typical < r["median30"] * (1 - DEAL_MIN_DISCOUNT * 2))
+        score, reasons = 0.0, []
+        note: list[dict] = []
+        if dip:
+            saving = typical - price
+            score = discount * 100 * (1.5 - 0.5 * position) * (0.5 + 0.5 * liquidity)
+            score *= DEAL_SLIDING_FACTOR if sliding else 1.0
+            reasons.append(text(lang, "under_avg", p=discount * 100))
+        convert_info = None
+        if conv and conv_profit is not None and convert:
+            out_row, y, net = conv
+            if not dip:     # compared with what the conversion lists for, before the fee, like the dip's average
+                worth = y * (sell_price(out_row) or 0)
+                discount, saving = (worth - price) / worth, worth - price
+            score = max(score, conv_profit / net * 100 * 1.5 * (0.5 + 0.5 * liquidity))
+            reasons.append(text(lang, "convert", n=y, name=_label(out_row), v=fmt_int(conv_profit, lang)))
+            note.append({"text": text(lang, "note_convert", n=y, name=_label(out_row))})
+            convert_info = {"item_key": out_row["item_key"], "name": _label(out_row), "yield": y,
+                            "sell_price": sell_price(out_row), "net": round(net), "profit": round(conv_profit)}
         if r["week"]["change"] is not None and r["week"]["change"] <= DEAL_MIN_DROP:
             reasons.append(text(lang, "fell_week", p=-r["week"]["change"]))
         if r["prev"]["change"] is not None and r["prev"]["change"] <= DEAL_MIN_DROP:
             reasons.append(text(lang, "fell_prev", p=-r["prev"]["change"]))
         if position <= 0.15:
             reasons.append(text(lang, "near_bottom"))
-        # Flip: buy now, sell later at the usual price, after the market's fee.
-        net_profit = typical * (1 - fee_pct / 100) - price
-        if net_profit > 0:
-            reasons.append(text(lang, "flip", v=fmt_int(net_profit, lang)))
+        # Flip: buy now, sell later at the usual price, after the market's fee; or convert and sell.
+        flip = typical * (1 - fee_pct / 100) - price if typical else None
+        if flip is not None and flip > 0:
+            reasons.append(text(lang, "flip", v=fmt_int(flip, lang)))
+        profits = [p for p in (flip, conv_profit) if p is not None]
+        net_profit = max(profits)
         reasons.append(text(lang, "listings", n=r["count"]))
-        # The whole last week already well under the month's median: a slide, not a dip.
-        sliding = bool(r.get("median30") and typical < r["median30"] * (1 - DEAL_MIN_DISCOUNT * 2))
         warnings = []
         if r.get("suspect") == "low":
             warnings.append(text(lang, "suspect_low"))
@@ -436,7 +506,6 @@ def deals(rows: list[dict], fee_pct: float = 12.0, lang: str = "tr") -> list[dic
             warnings.append(text(lang, "sliding"))
         warning = " · ".join(warnings) or None
         # One short line for the table: only what its columns don't already show.
-        note: list[dict] = []
         if r["prev"]["change"] is not None and r["prev"]["change"] <= DEAL_MIN_DROP:
             note.append({"text": text(lang, "note_drop", p=-r["prev"]["change"])})
         if position <= 0.15:
@@ -449,11 +518,12 @@ def deals(rows: list[dict], fee_pct: float = 12.0, lang: str = "tr") -> list[dic
         if w and w["buy"] == "world" and w["buy_saving"]:
             reasons.append(text(lang, "world_cheaper", p=w["buy_pct"], v=fmt_int(w["price"], lang)))
             note.append({"text": text(lang, "note_world", p=w["buy_pct"]), "warn": True})
-        if sliding:
-            score *= DEAL_SLIDING_FACTOR
         out.append({**r, "deal": {"score": round(score, 1), "discount": round(discount * 100, 1),
-                                  "saving": round(typical - price), "position": round(position, 2),
+                                  "saving": round(saving), "position": round(position, 2),
                                   "reasons": reasons, "warning": warning, "sliding": sliding, "note": note,
+                                  "kinds": [k for k, on in (("dip", dip), ("convert", convert)) if on],
+                                  "convert": convert_info,
+                                  "profit_via": "convert" if convert_info and net_profit == conv_profit else "flip",
                                   "net_profit": round(net_profit),
                                   "profit_pct": round(net_profit / price * 100, 1)}})
     return sorted(out, key=lambda r: -r["deal"]["score"])
@@ -859,11 +929,12 @@ class Handler(BaseHTTPRequestHandler):
                 rows = item_rows(store, server_id=sid, series=series)
                 fee = sell_fee_pct(store)
                 return self._json({**rows, "items": deals(rows["items"], fee, lang), "fee_pct": fee,
-                                   "morphs": morph_table(rows["items"], fee),
+                                   "conversions": conversion_table(rows["items"], fee),
                                    "cross": cross_market(rows["items"], fee, rows["world_fee_pct"]),
                                    "weekdays": pattern_summary(weekday_pattern(series, rows["now"]), lang),
                                    "rules": {"min_discount": DEAL_MIN_DISCOUNT * 100, "min_drop": -DEAL_MIN_DROP,
-                                             "min_listings": DEAL_MIN_LISTINGS, "min_days": DEAL_MIN_DAYS}})
+                                             "min_listings": DEAL_MIN_LISTINGS, "min_days": DEAL_MIN_DAYS,
+                                             "min_convert": DEAL_MIN_CONVERT * 100}})
             if path == "/api/settings":
                 return self._json({"exclude": get_exclude(store)})
             if path == "/api/inventory":
