@@ -8,6 +8,14 @@ in `cloud/`). Venv: `.venv\Scripts\python`. User-facing text and README are Turk
 Use the `verify-change` skill. The short form: `.venv\Scripts\python scripts\verify.py` must print
 `ALL PASSED`; dashboard changes are also checked in the browser preview `dashboard`.
 
+## Releasing a version
+
+1. Bump `__version__` in `src/aion2market/__init__.py` (the only place it lives), commit "Sürümü X.Y.Z yap".
+2. PR to `main`, merge once CI is green, then `git tag vX.Y.Z` on `main` and push the tag
+   (`release.yml` builds the exe and installer, ~2 min).
+3. Once that run succeeds, always install it on the user's computer:
+   `.venv\Scripts\python scripts\install_release.py` (silent per-user install, restarts the app if it was running).
+
 ## Loops
 
 Loops repeat work until a stop condition is met. Pick the simplest one that fits; most work here is
