@@ -513,3 +513,15 @@ def test_sync_switch_endpoint(server):
     s = Store(path)
     assert s.get_meta("sync.enabled") == "0"
     s.close()
+
+
+def test_says_where_the_newest_price_came_from():
+    s = Store(":memory:")
+    s.add_snapshots(NOW - 3600, 12306, [("1", 10.0, 3), ("2", 20.0, 1)])                    # the game
+    s.add_snapshots(NOW - 60, 12306, [("1", 9.0, 4)], origin="exchange")                       # aion2.exchange
+    s.add_snapshots(NOW - 30, 99, [("3", 5.0, 2)], origin="shared")              # another server: not counted
+    out = dashboard.item_rows(s, NOW, server_id=12306)
+    assert out["latest_origin"] == "exchange" and out["latest"] == NOW - 60
+    s.add_snapshots(NOW - 10, 12306, [("2", 19.0, 1)])
+    assert dashboard.item_rows(s, NOW, server_id=12306)["latest_origin"] == "local"
+    assert dashboard.item_rows(Store(":memory:"), NOW)["latest_origin"] is None

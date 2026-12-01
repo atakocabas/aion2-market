@@ -196,9 +196,18 @@ def item_rows(store: Store, now: float | None = None, server_id: int | None = No
     return out
 
 
+def latest_origin(store: Store, server_id: int | None) -> str | None:
+    """Where the newest price on ``server_id`` came from: 'local' (read from the game on this computer),
+    'exchange' (aion2.exchange) or 'shared' (the shared store); None without any."""
+    row = store.db.execute("SELECT origin FROM price_snapshots WHERE server_id = ? ORDER BY ts DESC LIMIT 1",
+                           (server_id,)).fetchone()
+    return row[0] if row else None
+
+
 def _item_rows(store: Store, now: float, server_id: int | None, series: dict) -> dict:
     if not series:
-        return {"items": [], "latest": None, "first": None, "now": now, "server_id": server_id}
+        return {"items": [], "latest": None, "latest_origin": None, "first": None, "now": now,
+                "server_id": server_id}
 
     names = dict(store.named_items())
     info = store.item_info()
@@ -251,7 +260,8 @@ def _item_rows(store: Store, now: float, server_id: int | None, series: dict) ->
                          "change": _pct(current, base[1] if base else None) if current else None,
                          "partial": partial}
         items.append(row)
-    return {"items": items, "latest": latest, "first": first, "now": now, "server_id": server_id}
+    return {"items": items, "latest": latest, "latest_origin": latest_origin(store, server_id),
+            "first": first, "now": now, "server_id": server_id}
 
 
 # What makes an item worth buying now; every threshold is shown to the user as a reason.

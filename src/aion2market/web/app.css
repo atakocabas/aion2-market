@@ -51,6 +51,7 @@ header .spacer { flex: 1; }
 .server select { min-width: 220px; }
 .icon-btn { padding: 7px 10px; }
 .status { color: var(--muted); font-size: 12.5px; text-align: right; line-height: 1.35; }
+.source { font-size: 12px; color: var(--dim); cursor: help; }
 .sync { font-size: 12px; color: var(--dim); }
 .sync.ok { color: var(--down); } .sync.err { color: var(--up); }
 .syncbox { position: relative; }

@@ -191,7 +191,12 @@ const EN = {
   "Öneriler nasıl hesaplanıyor?": "How is the advice calculated?", "Bildirim ne zaman gelir?": "When do alerts come?",
   "Filtreler": "Filters", "Item ara…": "Search items…",
   "toplam {0} item kayıtlı": "{0} items recorded in total", "{0} · görünen {1} item içinde": "{0} · among {1} shown items",
-  "düşen item yok": "no item fell", "kayıtlar {0} tarihinden beri": "records since {0}",
+  "düşen item yok": "no item fell",
+  "Son veri: {0} · {1}": "Latest data: {0} · {1}", "Son veri: henüz yok": "Latest data: none yet",
+  "oyundan": "from the game", "ortak veri": "shared data",
+  "Bu bilgisayarda oyunda market açıldığında okundu": "Read from the game when the market was opened on this computer",
+  "aion2.exchange sitesinden çekildi": "Fetched from the aion2.exchange site",
+  "Ortak veriden, diğer oyuncuların gördüğü fiyatlardan geldi": "From shared data: prices other players saw", "kayıtlar {0} tarihinden beri": "records since {0}",
   "Fiyatlar birim fiyattır (Kinah). “Son listeleme” bir önceki market açılışıyla karşılaştırır. ":
     "Prices are unit prices (Kinah). “Last listing” compares with the previous market opening. ",
   "<b>*</b> Kayıtlar {0} günlük; daha kısa sürenin değişimi gösteriliyor. ":
