@@ -31,6 +31,7 @@
     <div class="server">
       <select id="server" title="Market sunucusu"></select>
       <button class="btn icon-btn" id="srvname" title="Sunucuya ad ver">✎</button>
+      <button class="btn icon-btn" id="srvworld" title="Bu sunucuyu dünya marketi olarak işaretle">🌐</button>
       <span id="srvedit" hidden><input id="srvinput" class="search" style="min-width:180px" maxlength="40" placeholder="Oyundaki sunucu adı">
         <button class="btn gold" id="srvsave">Kaydet</button><button class="btn" id="srvcancel">✕</button></span>
     </div>
@@ -173,11 +174,22 @@
       </table>
       <div class="empty" id="dealsEmpty" hidden></div>
     </div>
-    <h3 class="sect">Odyle dönüştürme farkı</h3>
+    <div id="crossBox" hidden>
+      <h3 class="sect">Sunucu ↔ dünya marketi farkı</h3>
+      <div class="intro" id="crossIntro"></div>
+      <div class="tablebox">
+        <table class="deals">
+          <thead><tr><th class="star">★</th><th class="l">Item</th><th>Sunucu marketi</th><th>Dünya marketi</th>
+            <th class="l">Yön</th><th title="Satılan marketin kesintisinden sonra adet başına kalan">Kâr (adet)</th></tr></thead>
+          <tbody id="crossRows"></tbody>
+        </table>
+      </div>
+    </div>
+    <h3 class="sect">Malzeme dönüştürme farkı</h3>
     <div class="intro" id="morphIntro"></div>
     <div class="tablebox">
       <table class="deals">
-        <thead><tr><th class="l">Malzeme</th><th>Malzeme fiyatı</th><th class="l">Kaynak Odyle</th><th>Odyle fiyatı</th>
+        <thead><tr><th class="l">Malzeme</th><th>Malzeme fiyatı</th><th class="l">En ucuz kaynak</th><th>Birim maliyet</th>
           <th>Üretimde tasarruf</th><th>Dönüştürüp satma kârı</th></tr></thead>
         <tbody id="morphRows"></tbody>
       </table>

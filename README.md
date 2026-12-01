@@ -241,6 +241,20 @@ Market yanıtlarında item adı yok; adlar NCSOFT'un herkese açık resmi item v
 
 Fiyatlar marketin sunucu koduna (`game_server_id`, ör. 12306) göre ayrı tutulur. Arayüz, MCP araçları ve bildirimler varsayılan olarak senin oyun istemcinin en son kullandığı sunucuyu kullanır. Arayüzde sağ üstten başka sunucu seçilebilir ve ✎ ile sunucuya ad verilir. MCP'de `list_servers` ve fiyat araçlarının `server_id` parametresi var.
 
+### Dünya marketi (sunucu marketiyle karşılaştırma)
+
+25 Kasım 2026'dan beri oyunda sunucular arası bir **Dünya Marketi** var (aynı fraksiyon ve bölge; kesinti %20 + %2 = %22, sunucu marketinde %12). Uygulama onun fiyatlarını ayrı bir sunucu gibi tutar ve her sayfada sunucu marketinle karşılaştırır:
+
+- **Almak:** iki markette de alıcı vergi ödemez, sadece fiyat karşılaştırılır ("dünya %18 ucuz" / "sunucu %5 ucuz").
+- **Satmak:** her marketin en ucuz ilanı, o marketin kesintisi düşülerek karşılaştırılır ("dünyada sat +1.200").
+- **Fiyat değişimleri, Fırsatlar, Favoriler:** "Dünya marketi" sütunu ve nereden almanın ucuz olduğu.
+- **Fırsatlar:** "Sunucu ↔ dünya marketi farkı" tablosu: birinden alıp diğerinde satınca vergi sonrası kâr bırakan itemler.
+- **Envanterim, Satışlarım:** her item için hangi markette satmanın eline daha çok bıraktığı; envanter kartında toplam fark.
+- **Üretim:** malzeme ya da hazır kademe dünya marketinde daha ucuzsa oradan alınmış sayılır (🌐, mavi).
+- **Detay paneli:** dünya fiyatı ve iki marketteki net satış.
+
+Yakalamaya göre (30 Kasım 2026) Dünya Marketi `api.g.nc.com` adresine **TLS 1.2** ile bağlanır (sunucu marketi `qos-api.g.nc.com`, TLS 1.3) ve `game_server_id=73` kullanır (sunucunun iç adı `aion2global73`). Servis iki adresi de dinler, TLS 1.2 (AES-GCM) bağlantılarını anahtar dosyasındaki `CLIENT_RANDOM` satırıyla çözer ve 73'ü (ya da 1000'den küçük herhangi bir kimliği) Dünya Marketi sayar. Kesinti oyunun gönderdiği kurallardan okunur (`market.world_fee_pct`, varsayılan %22). Dünya Marketi'nin `/me/` yanıtları `?game_server_id=73` ile ayrı saklanır, sunucu marketindeki satışlarının yerine geçmez. Oyunun Dünya Marketi araması `/trade/v1.0/sales/summary/higher/min_unit_price` isteğini eşya seviyesi filtreleriyle gönderir; bu, item'ın gerçek en düşük fiyatı olmadığı için sadece ham saklanır. Tanınmayan bir durumda arayüzde sağ üstten o sunucuyu seçip 🌐 düğmesiyle işaretleyebilirsin (`market.world_server`). Not: TLS'nin çözülebilmesi için bağlantının baştan görülmesi gerekir; servis oyun marketi açıkken başlatıldıysa marketi kapatıp birkaç dakika sonra yeniden aç.
+
 ### Ortak fiyat deposu
 
 Birden fazla kişi kullanıyorsa herkesin gördüğü fiyatlar ortak bir Cloudflare deposunda toplanabilir; kim marketi en son açtıysa herkes o fiyatı görür. Kurulum, kullanıcı anahtarları, ne gönderildiği ve sınırlar: [cloud/README.md](cloud/README.md).

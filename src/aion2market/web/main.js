@@ -21,6 +21,7 @@ const rowClick = e => {
 };
 document.getElementById("rows").onclick = rowClick;
 document.getElementById("dealRows").onclick = rowClick;
+document.getElementById("crossRows").onclick = rowClick;
 document.getElementById("invRows").onclick = rowClick;
 document.getElementById("salesRows").onclick = rowClick;
 document.getElementById("settledRows").onclick = rowClick;
@@ -58,6 +59,8 @@ const dealTable = sortableTable("dealHead", "dealSort", [
   { id: "star", label: "★", cls: "star", title: "Favoriler", sort: r => r.watched ? 0 : 1 },
   { id: "name", label: "Item", cls: "l", sort: byName },
   { id: "price", label: "Birim fiyat", sort: r => r.price },
+  { id: "world", label: "Dünya marketi", when: worldOn, desc: true, sort: worldEdge,
+    title: "Dünya marketindeki en ucuz birim fiyat; hangisinden almanın daha ucuz olduğu altında" },
   { id: "typical", label: "7 gün ort.", title: AVG_TITLE, sort: r => r.typical },
   { id: "discount", label: "İndirim", desc: true, sort: r => r.deal.discount },
   { id: "profit", label: "Al-sat kârı", desc: true, sort: r => r.deal.profit_pct,
@@ -72,6 +75,9 @@ const invTable = sortableTable("invHead", "invSort", [
   { id: "name", label: "Item", cls: "l", sort: byName },
   { id: "owned", label: "Adet", desc: true, sort: r => r.owned },
   { id: "price", label: "Birim fiyat", desc: true, sort: r => r.price },
+  { id: "world", label: "Dünya marketi", when: worldOn, desc: true,
+    sort: r => r.world && r.world.sell_gain != null ? (r.world.sell === "world" ? 1 : -1) * r.world.sell_gain : null,
+    title: "Dünya marketindeki en ucuz birim fiyat; vergiler düşülünce hangisinde satmanın daha çok bıraktığı altında" },
   { id: "typical", label: "7 gün ort.", title: AVG_TITLE, desc: true, sort: r => r.typical },
   { id: "premium", label: "7 gün ort. göre", desc: true, sort: r => r.premium },
   { id: "prev", label: "Son listeleme", desc: true, sort: r => r.prev.change },
@@ -87,6 +93,8 @@ const salesTable = sortableTable("salesHead", "salesSort", [
   { id: "unit", label: "Birim fiyatın", desc: true, sort: r => r.unit_price },
   { id: "lowest", label: "En düşük fiyat", title: "Markette şu an en ucuz ilanın birim fiyatı (senin ilanın da olabilir)", desc: true, sort: r => r.lowest },
   { id: "gap", label: "Fark", title: "Senin fiyatının en düşük fiyata göre farkı", desc: true, sort: r => r.gap_pct },
+  { id: "world", label: "Dünya marketi", when: worldOn, desc: true, sort: r => r.world && r.world.listed ? r.world.price : null,
+    title: "Dünya marketindeki en ucuz birim fiyat; vergiler düşülünce hangisinde satmanın daha çok bıraktığı altında" },
   { id: "status", label: "Durum", cls: "l", sort: r => SALE_RANK[r.status] },
   { id: "expires", label: "Bitiş", sort: r => r.expires },
 ], "status");
@@ -99,11 +107,15 @@ const settledTable = sortableTable("settledHead", "settledSort", [
   { id: "sold", label: "Satış zamanı", desc: true, sort: r => r.sold },
   { id: "lowest", label: "Şu anki en düşük", desc: true, sort: r => r.lowest },
   { id: "diff", label: "Fark", title: "Şu anki en düşük fiyatın senin sattığın fiyata göre farkı; artı: market şimdi daha pahalı", desc: true, sort: r => r.diff_pct },
+  { id: "world", label: "Dünya marketi", when: worldOn, desc: true, sort: r => r.world && r.world.listed ? r.world.price : null,
+    title: "Dünya marketindeki en ucuz birim fiyat; vergiler düşülünce hangisinde satmanın daha çok bıraktığı altında" },
 ], "sold");
 const favTable = sortableTable("favHead", "favSort", [
   { id: "star", label: "★", cls: "star", title: "Favoriler", nosort: true },
   { id: "name", label: "Item", cls: "l", sort: byName },
   { id: "price", label: "Birim fiyat", sort: r => r.price },
+  { id: "world", label: "Dünya marketi", when: worldOn, sort: r => { const e = worldEdge(r); return e == null ? null : -e; },
+    title: "Dünya marketindeki en ucuz birim fiyat; hangisinden almanın daha ucuz olduğu altında" },
   { id: "tgt", label: "Hedef", sort: r => r.target },
   { id: "target", label: "Hedefe kalan", title: "Şu anki fiyatın hedefe uzaklığı", sort: toTarget },
   { id: "typical", label: "7 gün ort.", title: AVG_TITLE, sort: r => r.typical },
@@ -135,6 +147,15 @@ document.getElementById("srvname").onclick = () => {
   input.focus();
 };
 document.getElementById("srvcancel").onclick = () => srvEditing(false);
+// Marks (or unmarks) the open server as the World Market, for when it isn't recognised on its own.
+document.getElementById("srvworld").onclick = async () => {
+  if (!state.server) return;
+  const on = servers.world !== state.server;
+  await post("/api/world-server", { server_id: on ? state.server : null },
+             t(on ? "Dünya marketi olarak işaretlendi" : "Dünya marketi işareti kaldırıldı"));
+  if (on) { state.server = null; save(); }       // back to the own server, now compared against the World Market
+  refresh();
+};
 document.getElementById("srvsave").onclick = () => {
   const name = document.getElementById("srvinput").value.trim();
   srvEditing(false);

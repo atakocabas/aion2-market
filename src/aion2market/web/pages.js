@@ -69,15 +69,18 @@ function renderDeals() {
                                                          && !(state.profitOnly && !(r.deal.net_profit > 0))));
   dealTable.renderHead();
   renderWeek(dealsData.weekdays);
-  renderMorphs(dealsData.morphs || []);
+  renderConversions(dealsData.conversions || []);
+  renderCross(dealsData.cross || []);
   const intro = document.getElementById("dealsIntro");
   intro.innerHTML = t("Şu an normal fiyatının altında olan itemler: <b>{0}</b> öneri", rows.length) +
     (rows.length !== dealsData.items.length ? t(" (filtrelerle {0} tanesi gizli)", dealsData.items.length - rows.length) : "") + "." +
     help(intro, "Nasıl seçiliyor?",
       t("Şu an <b>kendi 7 günlük ortalama fiyatının en az {0} altında</b> olan ve <b>son listelemede ya da 7 günde en az {1} düşen</b> itemler. " +
         "En az {2} ilanı ve {3} günlük geçmişi olmalı; uydurma uç fiyatlar sayılmaz. " +
+        "Ayrıca <b>dönüştürüp satınca</b> (Odyle → aynı kademedeki malzeme 1:1, her malzeme → bir alt kademesi 1:3) vergi sonrası fiyatının en az {4} kadar kâr bırakan malzemeler de listelenir; geçmişe bakılmaz. " +
         "Sıralama: indirim × 30 günün dibine yakınlık × ilan sayısı; bir haftadır düşüşte olanlar ani düşüşlerin arkasına alınır.",
-        pctRaw(rules.min_discount ?? 10), pctRaw(rules.min_drop ?? 5), rules.min_listings ?? 2, rules.min_days ?? 3));
+        pctRaw(rules.min_discount ?? 10), pctRaw(rules.min_drop ?? 5), rules.min_listings ?? 2, rules.min_days ?? 3,
+        pctRaw(rules.min_convert ?? 10)));
   document.getElementById("dealRows").innerHTML = rows.map((r, i) => {
     const d = r.deal;
     const name = r.name ? `<span class="nm ${gradeCls(r)}"${tipAttr(r.item_key)}>${esc(r.name)}</span>`
@@ -93,9 +96,10 @@ function renderDeals() {
       <td class="l"><div class="item">${iconHtml(r.icon, false, r.item_key)}<div class="txt">${name}<span class="sub" title="${esc(full)}">${sub}</span>
         ${note ? `<span class="note" title="${esc(full)}">${note}</span>` : ""}</div></div></td>
       <td class="price">${fmt(r.price)}</td>
+      ${worldOn() ? worldCell(r) : ""}
       <td class="muted">${fmt(r.typical)}</td>
       <td><span class="disc">${pct(d.discount)}</span><span class="save">${t("adet başı {0} ucuz", fmt(d.saving))}</span></td>
-      <td title="${fmt(r.typical)} × ${pctRaw(100 - (dealsData.fee_pct ?? 12))} − ${fmt(r.price)}"><span class="profit ${d.net_profit > 0 ? "pos" : "neg"}">${d.net_profit > 0 ? "+" : ""}${fmt(d.net_profit)}</span>
+      <td title="${profitFormula(r)}"><span class="profit ${d.net_profit > 0 ? "pos" : "neg"}">${d.net_profit > 0 ? "+" : ""}${fmt(d.net_profit)}</span>
         <span class="save">${t("{0} getiri", pct(d.profit_pct))}</span></td>
       <td title="${t("30 günlük aralık (uç değerler hariç) {0} – {1}", fmt(r.low30), fmt(r.high30))}">
         <span class="range"><i style="left:${(d.position * 100).toFixed(0)}%"></i></span>
@@ -122,21 +126,57 @@ function renderWeek(w) {
   }).join("") + `<div class="cap">${t("Son 30 gün: en ucuz gün <b>{0}</b>, en pahalı gün <b>{1}</b>.", w.cheapest, w.dearest)}</div>`;
 }
 
-function renderMorphs(list) {
+/* The deals table's profit cell tooltip: flip at the 7-day average, or convert and sell. */
+function profitFormula(r) {
+  const keep = pctRaw(100 - (dealsData.fee_pct ?? 12)), c = r.deal.convert;
+  return r.deal.profit_via === "convert" && c
+    ? `${c.yield} × ${fmt(c.sell_price)} (${c.name}) × ${keep} − ${fmt(r.price)}`
+    : `${fmt(r.typical)} × ${keep} − ${fmt(r.price)}`;
+}
+
+function renderConversions(list) {
   const fee = dealsData.fee_pct ?? 12;
   const intro = document.getElementById("morphIntro");
-  intro.innerHTML = t("Odyle, aynı seviyedeki cevher, mücevher ve kütüğe 1:1 dönüştürülebilir.") +
+  intro.innerHTML = t("Odyle, aynı kademedeki her malzemeye 1:1 dönüşür; her malzeme (Odyle dahil) bir alt kademesinden 3 adede bölünür. Her malzeme için en ucuz kaynak:") +
     help(intro, "Nasıl hesaplanıyor?",
-      `<b>${t("Üretim için")}</b>${t(": malzeme Odyle'dan pahalıysa Odyle alıp dönüştürmek daha ucuz.")} ` +
-      `<b>${t("Satış için")}</b>${t(": Odyle alıp dönüştürüp malzemeyi satınca market kesintisinden sonra kalan. Dönüştürmenin kendi maliyeti (varsa) hesaba katılmadı.")}`);
-  const cell = it => `<div class="item"${tipAttr(it.item_key)}>${iconHtml(it.icon)}<div class="txt"><span class="nm ${gradeCls(it)}">${esc(it.name || it.item_key)}</span><span class="sub">${t("{0} ilan", it.count)}</span></div></div>`;
+      `<b>${t("Birim maliyet")}</b>${t(": kaynağın fiyatı ÷ verdiği adet (ör. 1 Radiant → 9 Fine).")} ` +
+      `<b>${t("Üretim için")}</b>${t(": malzeme birim maliyetten pahalıysa kaynağı alıp dönüştürmek daha ucuz.")} ` +
+      `<b>${t("Satış için")}</b>${t(": kaynağı alıp dönüştürüp malzemeyi satınca market kesintisinden sonra adet başı kalan; çok adet çıkıyorsa ilan sayısına dikkat. Dönüştürmenin kendi maliyeti (varsa) hesaba katılmadı.")}`);
+  const cell = (it, sub) => `<div class="item"${tipAttr(it.item_key)}>${iconHtml(it.icon)}<div class="txt"><span class="nm ${gradeCls(it)}">${esc(it.name || it.item_key)}</span><span class="sub">${sub}</span></div></div>`;
   document.getElementById("morphRows").innerHTML = list.length ? list.map(m => `<tr>
-      <td class="l">${cell(m.material)}</td><td class="price">${fmt(m.material.price)}</td>
-      <td class="l">${cell(m.odyle)}</td><td class="price">${fmt(m.odyle.price)}</td>
-      <td><span class="profit ${m.craft_saving > 0 ? "pos" : "neg"}">${m.craft_saving > 0 ? t("Odyle al, {0} ucuz", fmt(m.craft_saving)) : t("malzemeyi al")}</span></td>
-      <td title="${fmt(m.material.price)} × ${pctRaw(100 - fee)} − ${fmt(m.odyle.price)}"><span class="profit ${m.sell_profit > 0 ? "pos" : "neg"}">${m.sell_profit > 0 ? "+" : ""}${fmt(m.sell_profit)}</span>
+      <td class="l">${cell(m.material, t("{0} ilan", m.material.count))}</td><td class="price">${fmt(m.material.price)}</td>
+      <td class="l">${cell(m.source, `1 → ${m.source.yield} · ${t("{0} ilan", m.source.count)}`)}</td>
+      <td class="price" title="${fmt(m.source.price)} ÷ ${m.source.yield}">${fmt(m.unit_cost)}</td>
+      <td><span class="profit ${m.craft_saving > 0 ? "pos" : "neg"}">${m.craft_saving > 0 ? t("dönüştür, {0} ucuz", fmt(m.craft_saving)) : t("malzemeyi al")}</span></td>
+      <td title="${fmt(m.material.price)} × ${pctRaw(100 - fee)} − ${fmt(m.unit_cost)}"><span class="profit ${m.sell_profit > 0 ? "pos" : "neg"}">${m.sell_profit > 0 ? "+" : ""}${fmt(m.sell_profit)}</span>
         <span class="save">${pct(m.sell_profit_pct)}</span></td></tr>`).join("")
-    : `<tr><td colspan="6" class="empty">${t("Odyle ve malzemelerin güncel fiyatı yok.")}</td></tr>`;
+    : `<tr><td colspan="6" class="empty">${t("Malzemelerin ve kaynaklarının güncel fiyatı yok.")}</td></tr>`;
+}
+
+/* Buy on one market, sell on the other: what's left per unit after the selling market's tax. */
+function renderCross(list) {
+  const box = document.getElementById("crossBox");
+  box.hidden = !worldOn();
+  if (!worldOn()) return;
+  const rows = list.filter(r => passesCommon(r));
+  const intro = document.getElementById("crossIntro");
+  intro.innerHTML = t("Bir marketten alıp diğerinde satınca, satılan marketin kesintisinden sonra kâr bırakan itemler: <b>{0}</b>.", rows.length) +
+    help(intro, "Nasıl hesaplanıyor?",
+      t("Sunucudan alıp dünyada satmak: dünya fiyatı × {0} − sunucu fiyatı. Dünyadan alıp sunucuda satmak: sunucu fiyatı × {1} − dünya fiyatı. " +
+        "İki tarafta da en ucuz ilan kullanılır; uydurma uç ilanlar sayılmaz. İlanlar her an değişebilir, almadan önce oyunda kontrol et.",
+        pctRaw(100 - worldFee()), pctRaw(100 - serverFee())));
+  const cell = r => `<div class="item"${tipAttr(r.item_key)}>${iconHtml(r.icon)}<div class="txt"><span class="nm ${gradeCls(r)}">${esc(r.name || t("Adsız"))}</span><span class="sub">${esc(r.category || "")}</span></div></div>`;
+  document.getElementById("crossRows").innerHTML = rows.length ? rows.map(r => {
+    const toWorld = r.direction === "to_world";
+    return `<tr data-key="${r.item_key}">
+      ${starCell(r)}
+      <td class="l">${cell(r)}</td>
+      <td class="price">${fmt(r.price)}<span class="save">${t("{0} ilan", r.count)}</span></td>
+      <td class="price">${fmt(r.world.price)}<span class="save">${t("{0} ilan", r.world.count)}</span></td>
+      <td class="l"><span class="wb ${toWorld ? "server" : "world"}">${t(toWorld ? "sunucudan al → dünyada sat" : "dünyadan al → sunucuda sat")}</span></td>
+      <td><span class="profit pos">+${fmt(r.profit)}</span><span class="save">${pct(r.profit_pct)}</span></td>
+    </tr>`;
+  }).join("") : `<tr><td colspan="6" class="empty">${t("Şu an iki market arasında vergi sonrası kâr bırakan fark yok.")}</td></tr>`;
 }
 
 /* ---------- inventory page ---------- */
@@ -150,7 +190,8 @@ function renderInventory() {
   invTable.renderHead();
   const sells = invData.items.filter(r => r.signal === "sell");
   document.getElementById("i-total").textContent = invData.ts ? fmt(invData.total_value) : "–";
-  document.getElementById("i-total-s").textContent = t("{0} satılabilir item çeşidi · kesinti sonrası", invData.items.length);
+  document.getElementById("i-total-s").textContent = t("{0} satılabilir item çeşidi · kesinti sonrası", invData.items.length) +
+    (worldOn() && invData.world_gain ? " · " + t("dünyada satılması gerekenlerle +{0}", fmt(invData.world_gain)) : "");
   document.getElementById("i-sell").textContent = sells.length ? fmt(invData.sell_value) : "–";
   document.getElementById("i-sell-s").textContent = t('{0} item "Sat" önerisinde', sells.length);
   document.getElementById("i-ts").textContent = invData.ts ? fmtTime(invData.ts) : t("henüz yok");
@@ -166,6 +207,7 @@ function renderInventory() {
       <td class="l"><div class="item"${tipAttr(r.item_key)}>${iconHtml(r.icon)}<div class="txt">${name}<span class="sub">${esc(r.category || "")}</span></div></div></td>
       <td class="price">${fmt(r.owned)}</td>
       <td class="price">${r.suspect ? `<span class="warn" title="${t("En ucuz ilan 30 günlük fiyatlara göre uç değerde")}">⚠</span> ` : ""}${fmt(r.price)}</td>
+      ${worldOn() ? worldCell(r, true) : ""}
       <td class="muted">${fmt(r.typical)}</td>
       <td>${prem}</td>
       <td>${chg(r.prev.change)}</td>
@@ -186,7 +228,9 @@ function renderInventory() {
     t('"Sat": fiyat 7 gün ortalamasının en az %10 üstünde ya da 7 günde en az %15 yükselmiş. "Bekle": 7 gün ortalamasının en az %10 altında. ') +
     t("Önerilen fiyat, en ucuz ilanın 1 altı (en ucuz ilan uydurmaysa 7 gün ortalaması). Market kesintisi {0}. ", pctRaw(invData.fee_pct ?? 12)) +
     (up.length ? t("Markette şu an ilanı olmayan {0} item listede yok: {1}.", up.length,
-                   up.slice(0, 6).map(u => esc(u.name || u.item_key) + " ×" + u.count).join(", ") + (up.length > 6 ? "…" : "")) : ""));
+                   up.slice(0, 6).map(u => esc(u.name || u.item_key) + " ×" + u.count +
+                     (u.world_price ? " (" + t("dünyada {0}", fmt(u.world_price)) + ")" : "")).join(", ") + (up.length > 6 ? "…" : "")) : "") +
+    worldHelp());
 }
 
 /* ---------- my sales page ---------- */
@@ -236,6 +280,7 @@ function renderSales() {
       <td class="price">${fmt(r.unit_price)}</td>
       ${lowestCell(r)}
       <td>${signedPct(r.gap_pct)}</td>
+      ${worldOn() ? worldCell(r, true) : ""}
       <td class="l">${saleStatus(r)}</td>
       <td class="muted">${r.expires == null ? "–" : r.expires < now ? t("süresi doldu") : fmtTime(r.expires)}</td>
     </tr>`).join("");
@@ -253,6 +298,7 @@ function renderSales() {
       <td class="muted" title="${ago(r.sold)}">${fmtTime(r.sold)}</td>
       ${lowestCell(r)}
       <td>${signedPct(r.diff_pct)}</td>
+      ${worldOn() ? worldCell(r, true) : ""}
     </tr>`).join("");
   const se = document.getElementById("settledEmpty");
   se.hidden = srows.length > 0;
@@ -263,7 +309,7 @@ function renderSales() {
   foot.innerHTML = help(foot, "Bu sayfa hakkında",
     t("İlanların ve satılanlar, oyunda markette 'Satışlarım' ve 'Hesap' sayfalarını açtığında güncellenir; aradaki değişiklikler o sayfaları tekrar açana kadar görünmez. ") +
     t("En düşük fiyat, item'ın son market aramasındaki en ucuz ilanıdır ve senin kendi ilanın da olabilir; yanındaki süre o fiyatın ne kadar eski olduğunu gösterir. ") +
-    t("Kazanç ve net toplam, market kesintisi ({0}) düşülmüş hâlidir.", pctRaw(sd.fee_pct ?? 12)));
+    t("Kazanç ve net toplam, market kesintisi ({0}) düşülmüş hâlidir.", pctRaw(sd.fee_pct ?? 12)) + worldHelp());
 }
 
 /* ---------- favorites page ---------- */
@@ -296,6 +342,7 @@ function renderFavorites() {
       ${starCell(r)}
       <td class="l"><div class="item"${tipAttr(r.item_key)}>${iconHtml(r.icon)}<div class="txt">${name}<span class="sub">${esc(r.category || "")}</span></div></div></td>
       <td class="price">${r.suspect ? `<span class="warn" title="${t("En ucuz ilan 30 günlük fiyatlara göre uç değerde")}">⚠</span> ` : ""}${fmt(r.price)}</td>
+      ${worldOn() ? worldCell(r) : ""}
       <td class="price">${r.target ? fmt(r.target) : `<span class="na">${t("yok")}</span>`}</td>
       <td>${gapCell}</td>
       <td class="muted">${fmt(r.typical)}</td>

@@ -130,15 +130,55 @@ def test_deal_flip_profit_counts_the_market_fee():
     assert any("+19" in reason for reason in d["reasons"])
 
 
-def test_morph_table_compares_odyle_with_its_materials():
-    rows = [{"item_key": k, "name": n, "price": p, "count": 5, "icon": None, "grade_name": None}
-            for k, n, p in (("610610014", "Fine Odyle", 2000.0), ("610660030", "Fine Ruby Gemstone", 4000.0),
-                            ("610620014", "Fine Orichalcum Ore", 1500.0))]
-    table = {m["material"]["item_key"]: m for m in dashboard.morph_table(rows, 12)}
+def _mat_rows(*items):
+    """Bare current-listing rows (no history) for conversion tests: (key, name, price[, count])."""
+    out = []
+    for k, n, p, *c in items:
+        out.append({"item_key": k, "name": n, "price": p, "count": c[0] if c else 5, "icon": None, "grade_name": None,
+                    "typical": None, "suspect": None, "median30": None, "low30": None, "high30": None,
+                    "history_days": 0, "prev": {"change": None}, "week": {"change": None}})
+    return out
+
+
+def test_conversion_rules():
+    from aion2market import conversions as c
+    # Fine Ruby: Fine Odyle 1:1, Pure Ruby / Pure Odyle 1:3, Radiant 1:9; never ore or other gems
+    assert dict(c.sources("610660030")) == {"610610014": 1, "610660033": 3, "610610015": 3,
+                                            "610660036": 9, "610610016": 9}
+    # Fine Odyle breaks down into base Odyle and morphs into every Fine material, but nothing makes it but Odyle
+    assert dict(c.sources("610610014")) == {"610610015": 3, "610610016": 9}
+    outs = dict(c.outputs("610610015"))                                    # Pure Odyle
+    assert outs["610650016"] == 1 and outs["610660028"] == 3 and outs["610620013"] == 9 and "610610015" not in outs
+    assert dict(c.outputs("610620016")) == {"610620015": 3, "610620014": 9, "610620013": 27}   # Radiant ore
+
+
+def test_conversion_table_picks_the_cheapest_source():
+    rows = _mat_rows(("610610014", "Fine Odyle", 2000.0), ("610660030", "Fine Ruby Gemstone", 4000.0),
+                     ("610620014", "Fine Orichalcum Ore", 1500.0))
+    table = {m["material"]["item_key"]: m for m in dashboard.conversion_table(rows, 12)}
     ruby, ore = table["610660030"], table["610620014"]
     assert (ruby["craft_saving"], ruby["sell_profit"], ruby["sell_profit_pct"]) == (2000, 1520, 76.0)
     assert ore["craft_saving"] == -500 and ore["sell_profit"] < 0
     assert list(table) == ["610660030", "610620014"]                      # best first
+    # a Radiant Odyle at 9000 gives 9 Fine Rubies at 1000 each: cheaper than the Fine Odyle
+    rows += _mat_rows(("610610016", "Radiant Odyle", 9000.0))
+    ruby = {m["material"]["item_key"]: m for m in dashboard.conversion_table(rows, 12)}["610660030"]
+    assert ruby["source"]["item_key"] == "610610016" and ruby["source"]["yield"] == 9 and ruby["unit_cost"] == 1000
+
+
+def test_deals_list_materials_that_pay_to_convert_without_history():
+    rows = _mat_rows(("610620015", "Pure Orichalcum Ore", 1000.0, 4),     # breaks into 3 Fine ore
+                     ("610620014", "Fine Orichalcum Ore", 500.0),
+                     ("610620016", "Radiant Orichalcum Ore", 4000.0))     # 3 Pure = 3000 < 4000: no deal
+    (d,) = dashboard.deals(rows, fee_pct=12)
+    assert d["item_key"] == "610620015" and d["deal"]["kinds"] == ["convert"]
+    assert d["deal"]["net_profit"] == 320 and d["deal"]["profit_via"] == "convert"     # 3 * 500 * 0.88 - 1000
+    assert d["deal"]["convert"]["yield"] == 3 and d["deal"]["convert"]["item_key"] == "610620014"
+    assert d["deal"]["discount"] == 33.3 and d["deal"]["saving"] == 500             # vs 3 * 500 listed
+    assert any("3 × Fine Orichalcum Ore" in reason for reason in d["deal"]["reasons"])
+    # below DEAL_MIN_CONVERT after the fee: not a deal
+    rows[1]["price"] = 400.0                                              # 3 * 400 * 0.88 = 1056, +5.6 %
+    assert dashboard.deals(rows, fee_pct=12) == []
 
 
 def test_weekday_pattern_finds_the_cheap_day():

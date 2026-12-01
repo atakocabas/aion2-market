@@ -1,9 +1,17 @@
 import pytest
 
-from aion2market import crafting, exchange, recipes
+from aion2market import conversions, crafting, exchange, recipes
 from aion2market.store import Store
 
 GUARD = next(c for c in recipes.CHAINS if c["slot"] == "Guard" and c["race"] == "Asmodians")
+
+
+@pytest.fixture(autouse=True)
+def _no_breakdown(monkeypatch, request):
+    """Fixtures price every material the same, which would make breaking down a higher grade (1:3) the cheapest
+    route everywhere; tests that are about it opt back in."""
+    if "breakdown" not in request.keywords:
+        monkeypatch.setattr(conversions, "DOWNGRADE_YIELD", 1)
 
 
 def _prices(**overrides):
@@ -45,9 +53,21 @@ def test_odyle_morph_used_when_cheaper_and_missing_prices_block_crafting():
     step3 = _guard(prices)["steps"][2]
     ore = next(m for m in step3["materials"] if m["item_key"] == "610620015")
     assert (ore["price"], ore["via"]) == (10.0, "odyle")
-    del prices["610710001"]                                     # Orichalcum Ingot unpriced
+    del prices["610530001"]                                     # Refining Stone unpriced
     g = _guard(prices)
     assert g["steps"][0]["result"]["craft_cost"] is None and g["route"] == "Fiyat eksik"
+
+
+@pytest.mark.breakdown
+def test_breaking_down_a_higher_grade_used_when_cheaper():
+    prices = _prices()
+    prices["610620015"] = {"price": 50.0, "count": 5}           # Pure Orichalcum Ore, expensive
+    prices["610610015"] = {"price": 100.0, "count": 5}          # Pure Odyle, dearer still
+    prices["610610016"] = {"price": 60.0, "count": 5}           # Radiant Odyle: 3 Pure Odyle -> 3 Pure ore, 20 each
+    prices["610620016"] = {"price": 45.0, "count": 5}           # Radiant ore: 3 Pure ore, 15 each
+    step3 = _guard(prices)["steps"][2]
+    ore = next(m for m in step3["materials"] if m["item_key"] == "610620015")
+    assert (ore["price"], ore["via"], ore["via_key"]) == (15.0, "convert", "610620016")
 
 
 def test_recipe_items_are_always_polled():
@@ -132,7 +152,7 @@ def test_recipes_of_the_normal_last_tier():
     assert r["cost"] == 500 and r["unit_cost"] == round(1000 + 500 * 1.056636)
     [combo] = crafting.recipes_of("115030021", prices)
     assert combo["combo"] and combo["unit_cost"] == round(1000 + 500 * 4.226543)
-    del prices["610710001"]                                                  # a material without a price
+    del prices["610530001"]                                                  # a material without a price
     [r] = crafting.recipes_of(GUARD["steps"][0]["output"][0], prices)
     assert r["cost"] is None and r["unit_cost"] is None
 

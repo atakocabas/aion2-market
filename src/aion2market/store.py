@@ -10,6 +10,9 @@ import sqlite3
 from pathlib import Path
 from typing import overload
 
+# meta key holding the World Market's game_server_id (cross-server market, since 25 Nov 2026)
+WORLD_SERVER_KEY = "market.world_server"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
     item_key TEXT PRIMARY KEY,
@@ -190,17 +193,32 @@ class Store:
         return cur.rowcount
 
     def home_server(self) -> int | None:
-        """The market server this computer's own game client used most recently."""
-        row = self.db.execute("SELECT server_id FROM price_snapshots WHERE origin = 'local' "
-                              "ORDER BY ts DESC LIMIT 1").fetchone()
+        """The (own) server market this computer's game client used most recently; never the World Market."""
+        world = self.world_server()
+        row = self.db.execute("SELECT server_id FROM price_snapshots WHERE origin = 'local' AND server_id != ? "
+                              "ORDER BY ts DESC LIMIT 1", (world if world is not None else -1,)).fetchone()
         return row[0] if row else None
 
+    def world_server(self) -> int | None:
+        """The trade API id of the cross-server World Market, once seen or set by hand."""
+        value = self.get_meta(WORLD_SERVER_KEY)
+        return int(value) if value and value.lstrip("-").isdigit() else None
+
+    def set_world_server(self, server_id: int | None) -> None:
+        if server_id is None:
+            self.db.execute("DELETE FROM meta WHERE key = ?", (WORLD_SERVER_KEY,))
+            self.db.commit()
+        else:
+            self.set_meta(WORLD_SERVER_KEY, str(server_id))
+
     def servers(self) -> list[dict]:
+        world = self.world_server()
         rows = self.db.execute(
             "SELECT p.server_id, s.name, COUNT(DISTINCT p.item_key), MAX(p.ts), "
             "SUM(p.origin = 'local') > 0 FROM price_snapshots p LEFT JOIN servers s USING (server_id) "
             "GROUP BY p.server_id ORDER BY MAX(p.ts) DESC").fetchall()
-        return [{"server_id": sid, "name": name, "items": n, "latest": ts, "mine": bool(mine)}
+        return [{"server_id": sid, "name": name, "items": n, "latest": ts, "mine": bool(mine) and sid != world,
+                 "world": sid == world}
                 for sid, name, n, ts, mine in rows]
 
     def set_server_name(self, server_id: int, name: str) -> None:

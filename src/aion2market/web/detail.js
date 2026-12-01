@@ -106,6 +106,13 @@ async function openItem(key, quiet) {
     ${row && row.suspect ? `<div class="hint"><span class="warn">⚠</span> ${row.suspect === "high"
       ? t("Son 30 günün fiyatlarının çok üstünde (7 gün ort. {0}); büyük ihtimalle tek bir uydurma ilan, değişim hesaplanmadı.", fmt(row.typical))
       : t("Son 30 günün fiyatlarının çok altında (7 gün ort. {0}); fırsat da olabilir, hatalı ilan da.", fmt(row.typical))}</div>` : ""}
+    ${row && worldOn() && row.world ? `<div class="worldbox">
+      <div><span class="k">🌐 ${t("Dünya marketi")}</span> <b>${row.world.listed ? fmt(row.world.price) : t("ilan yok")}</b>
+        ${row.world.listed ? `<span class="muted">${t("{0} ilan", row.world.count)} · ${ago(row.world.ts)}</span>` : ""} ${worldBuyBadge(row)}</div>
+      ${row.world.sell_net != null || row.world.sell_net_server != null ? `<div class="hint">${t("Satarsan eline geçen (adet): sunucu {0} (kesinti {1}) · dünya {2} (kesinti {3})",
+        fmt(row.world.sell_net_server), pctRaw(serverFee()), fmt(row.world.sell_net), pctRaw(worldFee()))}${
+        row.world.sell && row.world.sell_gain ? " → " + t(row.world.sell === "world" ? "<b>dünyada sat</b> (+{0})" : "<b>sunucuda sat</b> (+{0})", fmt(row.world.sell_gain)) : ""}</div>` : ""}
+    </div>` : ""}
     ${row ? `<div class="stats">${statBox(t("Son listeleme"), row.prev)}${statBox(t("7 gün"), row.week)}${statBox(t("30 gün"), row.month)}</div>` : ""}
     <div class="chart" id="chart"></div>
     ${prices30.length ? `<div class="hint" style="margin-top:6px">${t("30 gün en düşük {0} · en yüksek {1} · {2} kayıt", fmt(Math.min(...prices30)), fmt(Math.max(...prices30)), d.history.length)}${ranges30.length ? t(" · camgöbeği bant: 6 saatlik en düşük–en yüksek (aion2.exchange)") : ""}${

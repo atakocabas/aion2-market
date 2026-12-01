@@ -32,6 +32,7 @@ aion2market = ["web/*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["breakdown: let crafting break higher-grade materials down (off by default in test_crafting)"]
 
 [tool.ruff]
 line-length = 120

@@ -6,12 +6,17 @@ const approx = v => v == null ? money(v) : `≈${fmt(v)}`;
 const profitCell = (v, est) => v == null ? `<span class="na">–</span>`
   : `<span class="profit ${v > 0 ? "pos" : "neg"}">${est ? "≈" : ""}${v > 0 ? "+" : ""}${fmt(v)}</span>`;
 
+// The market price cell on the crafting page, with the World Market's under it when it has one.
+const craftPrice = x => `${money(x.market_price)}${worldOn() && x.world_price != null
+  ? `<span class="save" title="${t("Dünya marketindeki en ucuz birim fiyat")}">🌐 ${fmt(x.world_price)}</span>` : ""}`;
 const npcMark = x => x.npc ? `<span class="npcmark" title="${t("NPC'den alınan malzemeler (Bound) fiyatı bilinmediği için maliyete katılmadı")}">+NPC</span>` : "";
 const crafted = m => m.via === "craft" || m.via === "craft_npc";
 /* How a material is obtained: [css class, mark after the name, explanation]. Shared by the crafting tables and the drawer's recipe. */
 const matVia = m => m.price == null ? ["miss", t(" (fiyat yok)"), ""]
   : m.via === "npc" ? ["npc", " (NPC)", t("NPC'den alınır, fiyatı bilinmiyor")]
   : m.via === "odyle" ? ["odyle", " (Odyle)", t("Odyle'dan dönüştürmek daha ucuz")]
+  : m.via === "convert" ? ["odyle", t(" (böl)"), t("Üst kademesini alıp bölmek daha ucuz (1 → 3)")]
+  : m.via === "world" ? ["world", t(" (dünya)"), t("Dünya marketinden almak daha ucuz")]
   : crafted(m) ? ["crafted", t(" (üret)"), t("Kendin üretmek marketten ucuz")] : ["", "", t("Marketten")];
 /* A material in the crafting tables: opens its own drawer on click (data-mat) and shows the item card on hover;
    the explanation rides in the card (data-tip-note) because a native title would sit on top of it. */
@@ -27,10 +32,10 @@ function renderCraft() {
   craftIntro.innerHTML = t("Her kademe için en ucuz yol: marketten <b>al</b> ya da bir önceki kademenin en ucuz yolundan <b>üret</b>.") +
     `<span class="save">${t("≈ işaretli üretim maliyeti ve kârı beklenen deneme sayısına göre hesaplanır; şansa bağlı olduğu için gerçek sonuç sapabilir.")}</span>` +
     help(craftIntro, "Nasıl hesaplanıyor?", t("Üretim maliyeti = bir denemenin malzemesi × beklenen deneme sayısı (her adımda %25 kombo ihtimali; 4. adımın normal sonucu ~1,06 denemede). " +
-      "Malzeme en ucuz yoldan hesaplanır: marketten, Odyle'dan dönüştürerek (mor) ya da kendi tarifinden üreterek (yeşil). " +
+      "Malzeme en ucuz yoldan hesaplanır: marketten, Odyle'dan ya da üst kademesinden dönüştürerek (mor) veya kendi tarifinden üreterek (yeşil). " +
       "NPC'den alınan (Bound) malzemelerin fiyatı bilinmediğinden maliyete katılmaz (+NPC). Kâr, market kesintisi ({0}) düşüldükten sonra. " +
       "Tarifler aion2.app'in crafting veritabanından (NCSOFT verisi), kombo oranları topluluğun tablosundan; şansa bağlı olduğundan gerçek maliyet sapabilir. Fiyatlar şu anki market listesi.",
-      pctRaw(fee)));
+      pctRaw(fee)) + (worldOn() ? " " + t("Malzeme ya da hazır kademe dünya marketinde daha ucuzsa oradan alınmış sayılır (🌐, mavi). Satış fiyatı sunucu marketinin; dünya fiyatı altında 🌐 ile yazar.") : worldHelp()));
   const named = x => `<div class="item"${tipAttr(x.item_key)}>${iconHtml(x.icon)}<div class="txt"><span class="nm ${gradeCls(x)}">${esc(x.name)}</span>` +
     `<span class="sub">${x.listings ? t("{0} ilan", x.listings) : t("markette yok")}</span></div></div>`;
   const profs = [...new Set([...craftData.chains, ...(craftData.recipes || [])].map(x => x.profession))];
@@ -43,7 +48,7 @@ function renderCraft() {
   document.getElementById("craftBest").innerHTML = best.length
     ? best.slice(0, 12).map(x => `<tr data-key="${x.item_key}">
         <td class="l">${named(x)}</td><td class="muted">${x.step ? t("{0} · {1}. adım", x.slot, x.step) : esc(x.slot)}</td>
-        <td>${x.step ? approx(x.craft_cost) : money(x.craft_cost)}${npcMark(x)}</td><td class="price">${money(x.market_price)}</td>
+        <td>${x.step ? approx(x.craft_cost) : money(x.craft_cost)}${npcMark(x)}</td><td class="price">${craftPrice(x)}</td>
         <td>${profitCell(x.sell_profit, !!x.step)}<span class="save">${pct(x.profit_pct)}</span></td></tr>`).join("")
     : `<tr><td colspan="5" class="empty">${t("Şu an üretip satınca kâr eden kademe yok.")}</td></tr>`;
   const singles = (craftData.recipes || []).filter(inProf);
@@ -51,15 +56,15 @@ function renderCraft() {
       <td class="l">${named(r)}<div class="mats">${r.materials.map(matLine).join("")}</div></td>
       <td class="muted">${esc(r.category || r.profession)}<span class="save">${t("Mastery {0}", r.mastery)}${r.qty > 1 ? " · ×" + r.qty : ""}</span></td>
       <td>${money(r.cost)}${npcMark(r)}${r.qty > 1 && r.unit_cost != null ? `<span class="save">${t("adet {0}", fmt(r.unit_cost))}</span>` : ""}</td>
-      <td class="price">${money(r.market_price)}</td><td>${money(r.revenue)}</td>
+      <td class="price">${craftPrice(r)}</td><td>${money(r.revenue)}</td>
       <td>${profitCell(r.profit)}${r.profit_pct != null ? `<span class="save">${pct(r.profit_pct)}</span>` : ""}</td></tr>`).join("")
     : `<tr><td colspan="6" class="empty">${t("Bu meslekte tek adımlı tarif yok.")}</td></tr>`;
   const tierRow = (st, x, normal) => `<tr data-key="${x.item_key}" class="${normal ? "normal" : ""}">
       <td class="rank">${normal ? "" : st.step}</td>
       <td class="l">${named(x)}${normal ? "" : `<div class="mats">${st.materials.map(matLine).join("")}</div>`}</td>
       <td>${money(x.attempt_cost)}<span class="save">× ${t("{0} deneme", PF.format(x.tries))}${normal ? t(" (normal sonuç)") : ""}</span></td>
-      <td>${approx(x.craft_cost)}</td><td class="price">${money(x.market_price)}</td>
-      <td>${x.best ? `<span class="badge ${x.best}">${t(x.best === "buy" ? "Al" : "Üret")}</span> ${x.best === "buy" ? money(x.cost) : approx(x.cost)}` : `<span class="na">–</span>`}</td>
+      <td>${approx(x.craft_cost)}</td><td class="price">${craftPrice(x)}</td>
+      <td>${x.best ? `<span class="badge ${x.best}">${t(x.best === "buy" ? (x.buy_world ? "Dünyadan al" : "Al") : "Üret")}</span> ${x.best === "buy" ? money(x.cost) : approx(x.cost)}` : `<span class="na">–</span>`}</td>
       <td>${profitCell(x.sell_profit, true)}</td></tr>`;
   const lastProfit = c => { const st = c.steps[c.steps.length - 1]; return [st.result, st.normal_result].map(x => x && x.sell_profit).filter(v => v != null); };
   document.getElementById("craftChains").innerHTML = craftData.chains.filter(inProf).map(c => `<details class="chain"${(state.craftOpen || {})[c.slot] ? " open" : ""} data-slot="${esc(c.slot)}">
@@ -135,6 +140,7 @@ function renderChanges() {
       <td class="price">${r.suspect ? `<span class="warn" title="${r.suspect === "high"
           ? t("Son 30 günün fiyatlarının çok üstünde (7 gün ort. {0}); büyük ihtimalle tek bir uydurma ilan. Değişim gösterilmiyor.", fmt(r.typical))
           : t("Son 30 günün fiyatlarının çok altında (7 gün ort. {0}); fırsat da olabilir, hatalı ilan da.", fmt(r.typical))}">⚠</span> ` : ""}${fmt(r.price)}</td>
+      ${worldOn() ? worldCell(r) : ""}
       <td class="${ap("prev")}" title="${t("Önceki: {0} · {1}", fmt(r.prev.price), fmtTime(r.prev.ts))}">${chg(r.prev.change)}</td>
       <td class="${ap("week")}" title="${t("7 gün önce: {0} · {1}", fmt(r.week.price), fmtTime(r.week.ts))}">${chg(r.week.change, r.week.partial, r.week.ts)}</td>
       <td class="${ap("month")}" title="${t("30 gün önce: {0} · {1}", fmt(r.month.price), fmtTime(r.month.ts))}">${chg(r.month.change, r.month.partial, r.month.ts)}</td>
@@ -170,11 +176,18 @@ function renderCards(rows) {
   foot.innerHTML = help(foot, "Bu tablo hakkında",
     t("Fiyatlar birim fiyattır (Kinah). “Son listeleme” bir önceki market açılışıyla karşılaştırır. ") +
     (days < 30 ? t("<b>*</b> Kayıtlar {0} günlük; daha kısa sürenin değişimi gösteriliyor. ", PF.format(days)) : "") +
-    t("Soluk satırlar en son market listesinde yer almayan (0 ilanlı) itemler; her zaman en altta gösterilir, fiyatları son görüldükleri andan."));
+    t("Soluk satırlar en son market listesinde yer almayan (0 ilanlı) itemler; her zaman en altta gösterilir, fiyatları son görüldükleri andan.") +
+    worldHelp());
 }
 
-let servers = { servers: [], home: null, sync: {} };
-const serverLabel = s => `${s.name || t("Sunucu {0}", s.server_id)}${s.mine ? t(" (senin)") : ""} · ${t("{0} item", NF.format(s.items))}`;
+// One explanation of the World Market comparison, appended to each page's help text.
+const worldHelp = () => servers.world == null
+  ? " " + t("Dünya marketi henüz görülmedi: oyunda dünya marketini bir kez açınca fiyatları gelir ve her sayfada sunucu marketiyle karşılaştırılır. Kendi bulamazsa sağ üstte o sunucuyu seçip 🌐 ile işaretleyebilirsin.")
+  : " " + t("Dünya marketi karşılaştırması: alırken iki markette de vergi yok, sadece fiyat karşılaştırılır. Satarken sunucu marketi {0}, dünya marketi {1} keser; hangisinin eline daha çok bıraktığı buna göre hesaplanır.",
+            pctRaw(serverFee()), pctRaw(worldFee()));
+
+let servers = { servers: [], home: null, world: null, sync: {} };
+const serverLabel = s => `${s.world ? "🌐 " + (s.name || t("Dünya marketi")) : s.name || t("Sunucu {0}", s.server_id)}${s.mine ? t(" (senin)") : ""} · ${t("{0} item", NF.format(s.items))}`;
 
 async function loadServers() {
   servers = await (await fetch("/api/servers", { cache: "no-store" })).json();
@@ -184,6 +197,9 @@ async function loadServers() {
   sel.innerHTML = servers.servers.map(s => `<option value="${s.server_id}">${esc(serverLabel(s))}</option>`).join("");
   sel.value = state.server ?? "";
   document.querySelector("header .server").hidden = servers.servers.length < 2;
+  const wb = document.getElementById("srvworld"), isWorld = servers.world != null && servers.world === state.server;
+  wb.classList.toggle("on", isWorld);
+  wb.title = t(isWorld ? "Dünya marketi işaretini kaldır" : "Bu sunucuyu dünya marketi olarak işaretle");
   const sy = servers.sync || {}, el = document.getElementById("sync");
   el.parentElement.hidden = !sy.configured;           // no shared store built in: nothing to switch
   el.className = "sync" + (!sy.enabled ? "" : sy.last_error ? " err" : sy.last_ok ? " ok" : "");

@@ -36,10 +36,44 @@ const tipAttr = key => ` data-tip="${esc(key)}"`;
 const iconHtml = (url, big, tip) => `<span class="icon${big ? " big" : ""}"${tip ? tipAttr(tip) : ""}${url ? ` style="background-image:url('${encodeURI(url)}')"` : ""}></span>`;
 const PERIOD_LABEL ={ prev: "son listelemeye göre", week: "7 güne göre", month: "30 güne göre" };
 
+/* ---------- World Market comparison ----------
+   Rows carry `world` (dashboard.world_compare) once the World Market has been seen and another server is open.
+   Buying compares prices alone (buyers pay no tax); selling compares what's left after each market's tax. */
+const worldOn = () => servers.world != null && state.server !== servers.world;
+// Signed: + when the World Market is cheaper to buy from, − when this server is; for sorting.
+const worldEdge = r => { const w = r.world; if (!w || !w.listed) return null;
+  return !r.count ? 100 : (r.price - w.price) / r.price * 100; };
+const worldFee = () => servers.world_fee_pct ?? 20, serverFee = () => servers.fee_pct ?? 12;
+function worldBuyBadge(r) {
+  const w = r.world;
+  if (!w || !w.listed) return "";
+  if (!r.count) return `<span class="wb world">${t("sadece dünyada")}</span>`;
+  if (w.buy === "world") return `<span class="wb world">${t("dünya {0} ucuz", pct(w.buy_pct))}</span>`;
+  if (w.buy === "server") return `<span class="wb server">${t("sunucu {0} ucuz", pct(w.buy_pct))}</span>`;
+  return `<span class="wb same">${t("aynı fiyat")}</span>`;
+}
+const worldTitle = r => { const w = r.world; if (!w || !w.listed) return t("Dünya marketinde ilan yok");
+  return t("Dünya marketi: {0} · {1} ilan · {2}", fmt(w.price), w.count, ago(w.ts)) + "\n" +
+    t("Satarsan eline geçen (adet): sunucu {0} (kesinti {1}) · dünya {2} (kesinti {3})",
+      fmt(w.sell_net_server), pctRaw(serverFee()), fmt(w.sell_net), pctRaw(worldFee())); };
+// A table cell: the World Market price with where to buy; `sell` puts where a sale nets more underneath instead.
+function worldCell(r, sell) {
+  const w = r.world;
+  if (!w) return `<td class="price"><span class="na">–</span></td>`;
+  if (!w.listed) return `<td class="price" title="${esc(worldTitle(r))}"><span class="na">${t("ilan yok")}</span></td>`;
+  const under = sell
+    ? (w.sell === "world" && w.sell_gain ? `<span class="wb world">${t("dünyada sat +{0}", fmt(w.sell_gain))}</span>`
+       : w.sell === "server" && w.sell_gain ? `<span class="wb server">${t("sunucuda sat +{0}", fmt(w.sell_gain))}</span>` : "")
+    : worldBuyBadge(r);
+  return `<td class="price" title="${esc(worldTitle(r))}">${w.suspect ? `<span class="warn">⚠</span> ` : ""}${fmt(w.price)}${under}</td>`;
+}
+
 const COLS = [
   { id: "star", label: "★", cls: "star", sort: r => r.watched ? 0 : 1 },
   { id: "name", label: "Item", cls: "l", sort: r => (r.name || "￿" + r.item_key).toLocaleLowerCase("tr") },
   { id: "price", label: "Birim fiyat", sort: r => r.price },
+  { id: "world", label: "Dünya marketi", when: worldOn, sort: r => { const e = worldEdge(r); return e == null ? null : -e; },
+    title: "Dünya marketindeki en ucuz birim fiyat; hangisinden almanın daha ucuz olduğu altında" },
   { id: "prev", label: "Son listeleme", sort: r => r.prev.change },
   { id: "week", label: "7 gün", sort: r => r.week.change },
   { id: "month", label: "30 gün", sort: r => r.month.change },
@@ -241,11 +275,11 @@ function sorted(rows) {
 }
 
 function renderHead() {
-  document.getElementById("head").innerHTML = COLS.map(c => {
+  document.getElementById("head").innerHTML = COLS.filter(c => !c.when || c.when()).map(c => {
     const on = state.sort === c.id;
     const cls = [c.cls || "", on ? "sorted" : "", c.id === state.period ? "active-period" : ""].join(" ");
     const arrow = on ? `<span class="arrow">${state.asc ? "▲" : "▼"}</span>` : "";
-    return `<th class="${cls}" data-col="${c.id}">${t(c.label)}${arrow}</th>`;
+    return `<th class="${cls}" data-col="${c.id}"${c.title ? ` title="${t(c.title)}"` : ""}>${t(c.label)}${arrow}</th>`;
   }).join("");
 }
 
@@ -270,7 +304,7 @@ function sortableTable(headId, key, cols, fallback) {
     },
     renderHead() {
       const cur = col(), up = asc();
-      document.getElementById(headId).innerHTML = cols.map(c => {
+      document.getElementById(headId).innerHTML = cols.filter(c => !c.when || c.when()).map(c => {
         const on = c === cur, arrow = on ? `<span class="arrow">${up ? "▲" : "▼"}</span>` : "";
         return `<th class="${c.cls || ""} ${on ? "sorted" : ""}" data-col="${c.id}"${c.title ? ` title="${t(c.title)}"` : ""}>${t(c.label)}${arrow}</th>`;
       }).join("");

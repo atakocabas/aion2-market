@@ -1,4 +1,4 @@
-"""Decrypt TLS 1.3 streams with an NSS key log (SSLKEYLOGFILE).
+"""Decrypt TLS 1.3 (and TLS 1.2 AES-GCM) streams with an NSS key log (SSLKEYLOGFILE).
 
 Only reads files and packets the OS already has; nothing is sent anywhere.
 
@@ -30,6 +30,11 @@ SUITES: dict[int, tuple[type[AESGCM | ChaCha20Poly1305], int, Callable]] = {
     0x1301: (AESGCM, 16, hashlib.sha256),
     0x1302: (AESGCM, 32, hashlib.sha384),
     0x1303: (ChaCha20Poly1305, 32, hashlib.sha256),
+}
+# TLS 1.2 AES-GCM suites -> (key length, PRF hash). The World Market (api.g.nc.com) negotiates 0xC02F.
+TLS12_SUITES: dict[int, tuple[int, Callable]] = {
+    0xC02F: (16, hashlib.sha256), 0xC02B: (16, hashlib.sha256), 0x009C: (16, hashlib.sha256),
+    0xC030: (32, hashlib.sha384), 0xC02C: (32, hashlib.sha384), 0x009D: (32, hashlib.sha384),
 }
 
 
@@ -66,7 +71,8 @@ class KeyLog:
                     continue
 
     def get(self, client_random: bytes) -> dict[str, bytes]:
-        if "SERVER_TRAFFIC_SECRET_0" not in self.keys.get(client_random, {}):
+        # TLS 1.3 logs traffic secrets, TLS 1.2 one CLIENT_RANDOM (master secret) line
+        if not {"SERVER_TRAFFIC_SECRET_0", "CLIENT_RANDOM"} & self.keys.get(client_random, {}).keys():
             self.refresh()
         return self.keys.get(client_random, {})
 
@@ -143,6 +149,48 @@ class Direction:
             return inner[-1], inner[:-1]
 
 
+def tls12_prf(secret: bytes, label: bytes, seed: bytes, length: int, hash_fn) -> bytes:
+    """P_hash from RFC 5246 section 5."""
+    seed = label + seed
+    out, a = b"", seed
+    while len(out) < length:
+        a = hmac.new(secret, a, hash_fn).digest()
+        out += hmac.new(secret, a + seed, hash_fn).digest()
+    return out[:length]
+
+
+@dataclass
+class Tls12Direction:
+    """One direction of a TLS 1.2 AES-GCM connection: 4-byte salt + 8-byte explicit nonce per record.
+
+    Sequence numbers start at 0 with the first record after ChangeCipherSpec (the encrypted Finished)."""
+    key: bytes
+    salt: bytes
+    seq: int = 0
+    _cipher: AESGCM | None = field(default=None, repr=False)
+
+    def decrypt(self, header: bytes, body: bytes) -> tuple[int, bytes] | None:
+        if self._cipher is None:
+            self._cipher = AESGCM(self.key)
+        if len(body) < 8 + 16:
+            return None
+        ct = body[8:]
+        aad = self.seq.to_bytes(8, "big") + header[:3] + (len(ct) - 16).to_bytes(2, "big")
+        self.seq += 1
+        try:
+            return header[0], self._cipher.decrypt(self.salt + body[:8], ct, aad)
+        except InvalidTag:
+            return None
+
+
+def tls12_directions(master: bytes, client_random: bytes, server_random: bytes,
+                     suite: int) -> dict[str, Tls12Direction]:
+    key_len, hash_fn = TLS12_SUITES[suite]
+    kb = tls12_prf(master, b"key expansion", server_random + client_random, 2 * key_len + 8, hash_fn)
+    return {"c2s": Tls12Direction(kb[:key_len], kb[2 * key_len:2 * key_len + 4]),
+            "s2c": Tls12Direction(kb[key_len:2 * key_len], kb[2 * key_len + 4:2 * key_len + 8])}
+
+
 def decrypt_stream(stream: bytes, direction: Direction) -> tuple[bytes, int]:
     """Return (application data, number of records that failed to decrypt)."""
     out, failed = bytearray(), 0
@@ -169,9 +217,12 @@ class TlsConnection:
         self.buf = {"c2s": bytearray(), "s2c": bytearray()}
         self.pending: dict[str, list[tuple[bytes, bytes]]] = {"c2s": [], "s2c": []}
         self.client_random: bytes | None = None
+        self.server_random: bytes | None = None
         self.suite: int | None = None
-        self.dirs: dict[str, Direction] | None = None
+        self.dirs: dict[str, Direction] | dict[str, Tls12Direction] | None = None
         self.failed = 0
+        # TLS 1.2: handshake records after ChangeCipherSpec (Finished) are encrypted and count for the sequence
+        self.ccs = {"c2s": False, "s2c": False}
 
     def feed(self, direction: str, data: bytes) -> list[tuple[str, bytes]]:
         buf = self.buf[direction]
@@ -189,15 +240,28 @@ class TlsConnection:
     def _on_record(self, direction: str, typ: int, header: bytes, body: bytes) -> None:
         if typ == HANDSHAKE and body[:1] == b"\x01" and self.client_random is None:
             self.client_random = body[6:38]
-        elif typ == HANDSHAKE and body[:1] == b"\x02" and self.suite is None:
+        elif typ == HANDSHAKE and body[:1] == b"\x02" and self.suite is None and not self.ccs[direction]:
+            self.server_random = body[6:38]
             i = 4 + 2 + 32
             i += 1 + body[i]
             self.suite = int.from_bytes(body[i:i + 2], "big")
-        elif typ == APPLICATION_DATA:
+        elif typ == CHANGE_CIPHER_SPEC:
+            self.ccs[direction] = True
+        # (a plaintext handshake record after ChangeCipherSpec only exists in TLS 1.2; the suite may not be
+        # known yet when the client stream is fed before the server's)
+        elif typ == APPLICATION_DATA or (typ == HANDSHAKE and self.ccs[direction]):
             self.pending[direction].append((header, body))
 
     def _load_keys(self) -> bool:
-        if self.client_random is None or self.suite not in SUITES:
+        if self.client_random is None:
+            return False
+        if self.suite in TLS12_SUITES and self.server_random is not None:
+            master = self.keylog.get(self.client_random).get("CLIENT_RANDOM")
+            if master is None:
+                return False
+            self.dirs = tls12_directions(master, self.client_random, self.server_random, self.suite)
+            return True
+        if self.suite not in SUITES:
             return False
         k = self.keylog.get(self.client_random)
         if "CLIENT_TRAFFIC_SECRET_0" not in k or "SERVER_TRAFFIC_SECRET_0" not in k:
