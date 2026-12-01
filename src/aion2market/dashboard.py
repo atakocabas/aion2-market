@@ -292,6 +292,9 @@ TEXTS = {
         "sell_world": "Dünya marketinde satmak vergi sonrası adet başı +{v} fazla bırakır",
         "convert": "{n} × {name} yapıp satarsan vergi sonrası adet başı +{v}",
         "note_convert": "→ {n} × {name}",
+        "rebuy": "{name} ile geri al: adet başı ~{b}; şimdi satıp geri alırsan vergi sonrası +{v} (toplam +{t})",
+        "keep": "Üretime sakla: şimdi satıp geri almak vergiyi karşılamıyor",
+        "thin": "elindeki {n} adet, markette {c} ilan var; hepsini satmak fiyatı düşürebilir",
     },
     "en": {
         "under_avg": "{p:.0f}% under its 7-day average",
@@ -316,6 +319,9 @@ TEXTS = {
         "sell_world": "Selling on the World Market leaves +{v} more each after tax",
         "convert": "turned into {n} × {name} and sold, nets +{v} each after tax",
         "note_convert": "→ {n} × {name}",
+        "rebuy": "buy back via {name} at ~{b} each; selling now and buying back nets +{v} each after tax (+{t} total)",
+        "keep": "Keep for crafting: selling now and buying back doesn't cover the tax",
+        "thin": "you hold {n}, the market has {c} listings; selling all may push the price down",
     },
 }
 
@@ -560,6 +566,41 @@ SELL_RISE = 15.0        # ... or up at least 15 % over 7 days
 HOLD_DISCOUNT = 0.10    # "wait": at least 10 % under that average
 
 
+# Crafting materials: sell a spike and buy back later only when it clears the tax by this share of the buy-back cost.
+REBUY_MIN_GAIN = 0.05
+
+
+def rebuy_advice(r: dict, by_key: dict[str, dict], fee_pct: float, owned: int, lang: str = "tr") -> dict | None:
+    """For a held crafting material: sell it now and buy it back later ("rebuy"), or keep it for crafting ("keep").
+
+    Selling at the cheapest listing S pays when S x (1 - fee) - B >= REBUY_MIN_GAIN x B and S is above the 30-day
+    median (a spike, not a new normal). B, the buy-back cost per unit, is the cheapest normal (7-day average) route:
+    the item itself or anything that converts into it, divided by its yield. None for anything else, items without a
+    7-day average or a listing, and items whose cheapest listing is bogus."""
+    key = r["item_key"]
+    if (not conversions.is_material(key) or not r.get("typical") or not r["count"]
+            or r.get("suspect") == "high"):
+        return None
+    route = (r["typical"], r, 1)
+    for src, y in conversions.sources(key):
+        sr = by_key.get(src)
+        if sr and sr.get("typical") and sr["typical"] / y < route[0]:
+            route = (sr["typical"] / y, sr, y)
+    buy_back, via, y = route
+    sell = r["price"]
+    profit = sell * (1 - fee_pct / 100) - buy_back
+    median = r.get("median30")
+    rebuy = profit >= REBUY_MIN_GAIN * buy_back and median is not None and sell > median
+    why = (text(lang, "rebuy", name=_label(via) + (f" ÷{y}" if y > 1 else ""), b=fmt_int(buy_back, lang),
+                v=fmt_int(profit, lang), t=fmt_int(profit * owned, lang)) if rebuy else text(lang, "keep"))
+    thin = owned > r["count"]
+    if thin:
+        why += " · " + text(lang, "thin", n=owned, c=r["count"])
+    return {"signal": "rebuy" if rebuy else "keep", "why": why, "sell_price": sell,
+            "buy_back": round(buy_back, 1), "via_key": via["item_key"], "via_name": _label(via), "yield": y,
+            "profit_unit": round(profit), "profit_total": round(profit * owned), "thin": thin}
+
+
 INVENTORY_PLACES = ("bag", "warehouse", "all")
 
 
@@ -568,7 +609,8 @@ def inventory_place(value: str) -> str:
     return value if value in INVENTORY_PLACES else "bag"
 
 
-def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr", place: str = "bag") -> dict:
+def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr", place: str = "bag",
+                   now: float | None = None) -> dict:
     """The latest bag, warehouse or both (summed per item) priced at this server's current market,
     with a sell/wait signal per item."""
     place = inventory_place(place)
@@ -585,9 +627,9 @@ def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr",
             owned[key] = owned.get(key, 0) + count
     sid = server_id or default_server(store)
     series = load_series(store, sid)
-    rows = {r["item_key"]: r for r in item_rows(store, server_id=sid, series=series)["items"]}
+    rows = {r["item_key"]: r for r in item_rows(store, now=now, server_id=sid, series=series)["items"]}
     fee = sell_fee_pct(store)
-    pattern = pattern_summary(weekday_pattern(series, time.time()), lang)
+    pattern = pattern_summary(weekday_pattern(series, now or time.time()), lang)
     items, unpriced = [], []
     for key, count in owned.items():
         r = rows.get(key)
@@ -612,12 +654,15 @@ def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr",
             signal, why = "hold", text(lang, "hold", p=-premium * 100)
         else:
             signal, why = "normal", text(lang, "normal")
+        advice = rebuy_advice(r, rows, fee, count, lang)
+        if advice:
+            signal, why = advice["signal"], advice["why"]
         w = r.get("world")
         world_value = round(count * w["sell_net"]) if w and w["sell_net"] is not None else None
         if w and w["sell"] == "world" and w["sell_gain"]:
             why += " · " + text(lang, "sell_world", v=fmt_int(w["sell_gain"], lang))
         items.append({**r, "owned": count, "premium": None if premium is None else round(premium * 100, 1),
-                      "signal": signal, "why": why, "world_value_net": world_value,
+                      "signal": signal, "why": why, "world_value_net": world_value, "rebuy": advice,
                       "sell_where": w["sell"] if w else "server",
                       # undercut the cheapest listing by one, unless that listing is bogus
                       "suggest_price": max(1, round(sell_price) - (0 if bogus else 1)),
@@ -630,7 +675,8 @@ def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr",
             "server_id": sid, "weekdays": pattern, "items": items,
             "unpriced": sorted(unpriced, key=lambda u: -(u["count"])),
             "total_value": sum(i["value_net"] for i in items),
-            "sell_value": sum(i["value_net"] for i in items if i["signal"] == "sell")}
+            "sell_value": sum(i["value_net"] for i in items if i["signal"] == "sell"),
+            "rebuy_value": sum(i["rebuy"]["profit_total"] for i in items if i["signal"] == "rebuy")}
 
 
 MY_SALES = "/trade/v1.0/me/sales"

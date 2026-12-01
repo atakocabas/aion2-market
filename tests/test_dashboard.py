@@ -181,6 +181,55 @@ def test_deals_list_materials_that_pay_to_convert_without_history():
     assert dashboard.deals(rows, fee_pct=12) == []
 
 
+def test_rebuy_when_a_spike_covers_the_tax():
+    rows = _mat_rows(("610660030", "Fine Ruby Gemstone", 1500.0, 12))
+    rows[0].update(typical=1000.0, median30=1000.0)
+    a = dashboard.rebuy_advice(rows[0], {r["item_key"]: r for r in rows}, 12, owned=10)
+    assert a["signal"] == "rebuy" and a["buy_back"] == 1000 and a["via_key"] == "610660030" and a["yield"] == 1
+    assert a["profit_unit"] == 320 and a["profit_total"] == 3200 and not a["thin"]   # 1500*0.88 - 1000
+
+
+def test_rebuy_buys_back_through_the_cheapest_conversion():
+    rows = _mat_rows(("610660030", "Fine Ruby Gemstone", 1500.0, 8), ("610610016", "Radiant Odyle", 9000.0, 3),
+                     ("610610015", "Pure Odyle", 9000.0, 3))
+    rows[0].update(typical=1000.0, median30=1000.0)
+    rows[1].update(typical=4500.0)                # 4500 / 9 = 500 per Fine Ruby
+    # rows[2] has no typical: never a route
+    a = dashboard.rebuy_advice(rows[0], {r["item_key"]: r for r in rows}, 12, owned=10)
+    assert (a["via_key"], a["yield"], a["buy_back"], a["profit_unit"]) == ("610610016", 9, 500, 820)
+
+
+def test_keep_when_tax_eats_the_gain_or_the_price_is_the_new_normal():
+    rows = _mat_rows(("610660030", "Fine Ruby Gemstone", 1150.0, 8))
+    rows[0].update(typical=1000.0, median30=1000.0)        # 1012 - 1000 = 12 < 50
+    by = {r["item_key"]: r for r in rows}
+    assert dashboard.rebuy_advice(rows[0], by, 12, owned=5)["signal"] == "keep"
+    rows[0].update(price=1500.0, median30=1600.0)            # not above the 30-day median
+    assert dashboard.rebuy_advice(rows[0], by, 12, owned=5)["signal"] == "keep"
+    rows[0].update(median30=None)                            # can't tell spike from normal
+    assert dashboard.rebuy_advice(rows[0], by, 12, owned=5)["signal"] == "keep"
+
+
+def test_rebuy_advice_skips_non_materials_bogus_listings_and_warns_on_thin_markets():
+    rows = _mat_rows(("610660030", "Fine Ruby Gemstone", 1500.0, 8), ("999", "Sword", 10.0))
+    rows[0].update(typical=1000.0, median30=1000.0)
+    by = {r["item_key"]: r for r in rows}
+    assert dashboard.rebuy_advice(rows[1], by, 12, owned=1) is None
+    assert dashboard.rebuy_advice(rows[0], by, 12, owned=20)["thin"]          # 20 held > 8 listings
+    rows[0]["suspect"] = "high"
+    assert dashboard.rebuy_advice(rows[0], by, 12, owned=5) is None
+
+
+def test_inventory_view_gives_materials_the_rebuy_signal():
+    s = Store(":memory:")
+    _series(s, "610660030", [(NOW - d * DAY, 1000.0) for d in range(10, 0, -1)] + [(NOW - 60, 1500.0)])
+    s.set_inventory(NOW - 30, {"610660030": 10})
+    view = dashboard.inventory_view(s, now=NOW)
+    (item,) = view["items"]
+    assert item["signal"] == "rebuy" and item["rebuy"]["profit_total"] > 0
+    assert view["rebuy_value"] == item["rebuy"]["profit_total"]
+
+
 def test_weekday_pattern_finds_the_cheap_day():
     import time as _t
     base = NOW - 28 * DAY
