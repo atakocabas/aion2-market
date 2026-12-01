@@ -210,6 +210,23 @@ def test_keep_when_tax_eats_the_gain_or_the_price_is_the_new_normal():
     assert dashboard.rebuy_advice(rows[0], by, 12, owned=5)["signal"] == "keep"
 
 
+def test_keep_says_why_when_the_gain_is_there_but_the_price_is_no_spike():
+    rows = _mat_rows(("610660030", "Fine Ruby Gemstone", 1500.0, 12))
+    rows[0].update(typical=1000.0, median30=None)            # profit +320, but no 30-day median to call it a spike
+    a = dashboard.rebuy_advice(rows[0], {r["item_key"]: r for r in rows}, 12, owned=5, lang="en")
+    assert a["signal"] == "keep" and "tax" not in a["why"] and "spike" in a["why"]
+
+
+def test_a_cheap_conversion_route_alone_is_no_reason_to_sell_at_a_normal_price():
+    rows = _mat_rows(("610660030", "Fine Ruby Gemstone", 1001.0, 12), ("610610016", "Radiant Odyle", 4500.0, 3))
+    rows[0].update(typical=1000.0, median30=1000.0)
+    rows[1].update(typical=4500.0)                           # 500 per Fine Ruby: always "cheaper" to rebuy
+    by = {r["item_key"]: r for r in rows}
+    assert dashboard.rebuy_advice(rows[0], by, 12, owned=5)["signal"] == "keep"
+    rows[0]["price"] = 1100.0                                # 10 % over its normal: a spike
+    assert dashboard.rebuy_advice(rows[0], by, 12, owned=5)["signal"] == "rebuy"
+
+
 def test_rebuy_advice_skips_non_materials_bogus_listings_and_warns_on_thin_markets():
     rows = _mat_rows(("610660030", "Fine Ruby Gemstone", 1500.0, 8), ("999", "Sword", 10.0))
     rows[0].update(typical=1000.0, median30=1000.0)

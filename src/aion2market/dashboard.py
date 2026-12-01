@@ -294,6 +294,7 @@ TEXTS = {
         "note_convert": "→ {n} × {name}",
         "rebuy": "{name} ile geri al: adet başı ~{b}; şimdi satıp geri alırsan vergi sonrası +{v} (toplam +{t})",
         "keep": "Üretime sakla: şimdi satıp geri almak vergiyi karşılamıyor",
+        "keep_normal": "Üretime sakla: fiyat normalinin belirgin üstünde değil (sıçrama yok), satarsan pahalıya geri alabilirsin",
         "thin": "elindeki {n} adet, markette {c} ilan var; hepsini satmak fiyatı düşürebilir",
     },
     "en": {
@@ -321,6 +322,7 @@ TEXTS = {
         "note_convert": "→ {n} × {name}",
         "rebuy": "buy back via {name} at ~{b} each; selling now and buying back nets +{v} each after tax (+{t} total)",
         "keep": "Keep for crafting: selling now and buying back doesn't cover the tax",
+        "keep_normal": "Keep for crafting: the price isn't clearly above its normal (no spike), so you may buy back higher",
         "thin": "you hold {n}, the market has {c} listings; selling all may push the price down",
     },
 }
@@ -568,13 +570,16 @@ HOLD_DISCOUNT = 0.10    # "wait": at least 10 % under that average
 
 # Crafting materials: sell a spike and buy back later only when it clears the tax by this share of the buy-back cost.
 REBUY_MIN_GAIN = 0.05
+# ... and only into a spike: at least this much over the item's own 7-day average and above its 30-day median.
+# Without it a structurally cheaper conversion route would say "sell" at any normal price.
+REBUY_SPIKE = 0.10
 
 
 def rebuy_advice(r: dict, by_key: dict[str, dict], fee_pct: float, owned: int, lang: str = "tr") -> dict | None:
     """For a held crafting material: sell it now and buy it back later ("rebuy"), or keep it for crafting ("keep").
 
-    Selling at the cheapest listing S pays when S x (1 - fee) - B >= REBUY_MIN_GAIN x B and S is above the 30-day
-    median (a spike, not a new normal). B, the buy-back cost per unit, is the cheapest normal (7-day average) route:
+    Selling at the cheapest listing S pays when S x (1 - fee) - B >= REBUY_MIN_GAIN x B and S is a spike: at least
+    REBUY_SPIKE over the item's own 7-day average and above its 30-day median (not a new normal). B, the buy-back cost per unit, is the cheapest normal (7-day average) route:
     the item itself or anything that converts into it, divided by its yield. None for anything else, items without a
     7-day average or a listing, and items whose cheapest listing is bogus."""
     key = r["item_key"]
@@ -590,9 +595,12 @@ def rebuy_advice(r: dict, by_key: dict[str, dict], fee_pct: float, owned: int, l
     sell = r["price"]
     profit = sell * (1 - fee_pct / 100) - buy_back
     median = r.get("median30")
-    rebuy = profit >= REBUY_MIN_GAIN * buy_back and median is not None and sell > median
+    pays = profit >= REBUY_MIN_GAIN * buy_back
+    spike = median is not None and sell > median and sell >= r["typical"] * (1 + REBUY_SPIKE)
+    rebuy = pays and spike
     why = (text(lang, "rebuy", name=_label(via) + (f" ÷{y}" if y > 1 else ""), b=fmt_int(buy_back, lang),
-                v=fmt_int(profit, lang), t=fmt_int(profit * owned, lang)) if rebuy else text(lang, "keep"))
+                v=fmt_int(profit, lang), t=fmt_int(profit * owned, lang)) if rebuy
+           else text(lang, "keep" if not pays else "keep_normal"))
     thin = owned > r["count"]
     if thin:
         why += " · " + text(lang, "thin", n=owned, c=r["count"])

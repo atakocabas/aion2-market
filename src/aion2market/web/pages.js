@@ -226,6 +226,7 @@ function renderInventory() {
   const invFoot = document.getElementById("invFoot");
   invFoot.innerHTML = help(invFoot, "Öneriler nasıl hesaplanıyor?",
     t('"Sat": fiyat 7 gün ortalamasının en az %10 üstünde ya da 7 günde en az %15 yükselmiş. "Bekle": 7 gün ortalamasının en az %10 altında. ') +
+    t("Odyle ve üretim malzemeleri için: \"Sat, geri al\": fiyat bir sıçrama (7 gün ortalamasının en az %10 üstünde ve 30 günlük medyanın üstünde) ve şimdi satıp en ucuz yoldan geri almak vergi sonrası geri alma maliyetinin en az %5'i kadar kâr bırakıyor. Geri alma maliyeti 7 gün ortalamalarıyla hesaplanır: itemin kendisi ya da ona dönüşen bir üst kademe veya Odyle (verdiği adede bölünerek). Diğer durumlarda \"Üretime sakla\". ") +
     t("Önerilen fiyat, en ucuz ilanın 1 altı (en ucuz ilan uydurmaysa 7 gün ortalaması). Market kesintisi {0}. ", pctRaw(invData.fee_pct ?? 12)) +
     (up.length ? t("Markette şu an ilanı olmayan {0} item listede yok: {1}.", up.length,
                    up.slice(0, 6).map(u => esc(u.name || u.item_key) + " ×" + u.count +
