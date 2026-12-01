@@ -293,8 +293,9 @@ TEXTS = {
         "convert": "{n} × {name} yapıp satarsan vergi sonrası adet başı +{v}",
         "note_convert": "→ {n} × {name}",
         "rebuy": "{name} ile geri al: adet başı ~{b}; şimdi satıp geri alırsan vergi sonrası +{v} (toplam +{t})",
-        "keep": "Üretime sakla: şimdi satıp geri almak vergiyi karşılamıyor",
-        "keep_normal": "Üretime sakla: fiyat normalinin belirgin üstünde değil (sıçrama yok), satarsan pahalıya geri alabilirsin",
+        "rebuy_market": "marketten adet başı ~{b}'den geri al; şimdi satıp geri alırsan vergi sonrası +{v} (toplam +{t})",
+        "keep": "Şimdi satıp geri almak vergiyi karşılamıyor",
+        "keep_normal": "Fiyat normalinin belirgin üstünde değil (sıçrama yok), satarsan pahalıya geri alabilirsin",
         "thin": "elindeki {n} adet, markette {c} ilan var; hepsini satmak fiyatı düşürebilir",
     },
     "en": {
@@ -321,8 +322,9 @@ TEXTS = {
         "convert": "turned into {n} × {name} and sold, nets +{v} each after tax",
         "note_convert": "→ {n} × {name}",
         "rebuy": "buy back via {name} at ~{b} each; selling now and buying back nets +{v} each after tax (+{t} total)",
-        "keep": "Keep for crafting: selling now and buying back doesn't cover the tax",
-        "keep_normal": "Keep for crafting: the price isn't clearly above its normal (no spike), so you may buy back higher",
+        "rebuy_market": "buy back on the market at ~{b} each; selling now and buying back nets +{v} each after tax (+{t} total)",
+        "keep": "Selling now and buying back doesn't cover the tax",
+        "keep_normal": "The price isn't clearly above its normal (no spike), so you may buy back higher",
         "thin": "you hold {n}, the market has {c} listings; selling all may push the price down",
     },
 }
@@ -592,18 +594,23 @@ def rebuy_advice(r: dict, by_key: dict[str, dict], fee_pct: float, owned: int, l
         if sr and sr.get("typical") and sr["typical"] / y < route[0]:
             route = (sr["typical"] / y, sr, y)
     buy_back, via, y = route
-    sell = r["price"]
+    listed = r["price"]
+    sell = max(1.0, listed - 1)          # what the page tells you to list at: one under the cheapest listing
     profit = sell * (1 - fee_pct / 100) - buy_back
     median = r.get("median30")
     pays = profit >= REBUY_MIN_GAIN * buy_back
-    spike = median is not None and sell > median and sell >= r["typical"] * (1 + REBUY_SPIKE)
+    spike = median is not None and listed > median and listed >= r["typical"] * (1 + REBUY_SPIKE)
     rebuy = pays and spike
-    why = (text(lang, "rebuy", name=_label(via) + (f" ÷{y}" if y > 1 else ""), b=fmt_int(buy_back, lang),
-                v=fmt_int(profit, lang), t=fmt_int(profit * owned, lang)) if rebuy
-           else text(lang, "keep" if not pays else "keep_normal"))
+    amounts = {"b": fmt_int(buy_back, lang), "v": fmt_int(profit, lang), "t": fmt_int(profit * owned, lang)}
+    if not rebuy:
+        why = text(lang, "keep" if not pays else "keep_normal")
+    elif via is r:
+        why = text(lang, "rebuy_market", **amounts)
+    else:
+        why = text(lang, "rebuy", name=f"{_label(via)} ÷{y}" if y > 1 else _label(via), **amounts)
     thin = owned > r["count"]
     if thin:
-        why += " · " + text(lang, "thin", n=owned, c=r["count"])
+        why += " · " + text(lang, "thin", n=fmt_int(owned, lang), c=fmt_int(r["count"], lang))
     return {"signal": "rebuy" if rebuy else "keep", "why": why, "sell_price": sell,
             "buy_back": round(buy_back, 1), "via_key": via["item_key"], "via_name": _label(via), "yield": y,
             "profit_unit": round(profit), "profit_total": round(profit * owned), "thin": thin}
@@ -683,7 +690,9 @@ def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr",
             "server_id": sid, "weekdays": pattern, "items": items,
             "unpriced": sorted(unpriced, key=lambda u: -(u["count"])),
             "total_value": sum(i["value_net"] for i in items),
-            "sell_value": sum(i["value_net"] for i in items if i["signal"] == "sell"),
+            # worth selling now: "sell", and crafting materials to sell now and buy back later
+            "sell_count": sum(1 for i in items if i["signal"] in ("sell", "rebuy")),
+            "sell_value": sum(i["value_net"] for i in items if i["signal"] in ("sell", "rebuy")),
             "rebuy_value": sum(i["rebuy"]["profit_total"] for i in items if i["signal"] == "rebuy")}
 
 

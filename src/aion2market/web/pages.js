@@ -188,12 +188,13 @@ function renderInventory() {
   document.querySelectorAll("#invSignal button").forEach(b => b.classList.toggle("on", b.dataset.g === sig));
   const rows = invTable.sort(invData.items.filter(r => passesCommon(r) && (!sig || r.signal === sig)));
   invTable.renderHead();
-  const sells = invData.items.filter(r => r.signal === "sell");
+  const sells = invData.items.filter(r => r.signal === "sell" || r.signal === "rebuy");
   document.getElementById("i-total").textContent = invData.ts ? fmt(invData.total_value) : "–";
   document.getElementById("i-total-s").textContent = t("{0} satılabilir item çeşidi · kesinti sonrası", invData.items.length) +
     (worldOn() && invData.world_gain ? " · " + t("dünyada satılması gerekenlerle +{0}", fmt(invData.world_gain)) : "");
   document.getElementById("i-sell").textContent = sells.length ? fmt(invData.sell_value) : "–";
-  document.getElementById("i-sell-s").textContent = t('{0} item "Sat" önerisinde', sells.length);
+  document.getElementById("i-sell-s").textContent = t('{0} item "Sat" ya da "Sat, geri al" önerisinde', sells.length) +
+    (invData.rebuy_value ? " · " + t("geri alınca +{0} kâr", fmt(invData.rebuy_value)) : "");
   document.getElementById("i-ts").textContent = invData.ts ? fmtTime(invData.ts) : t("henüz yok");
   const w = invData.weekdays;
   document.getElementById("i-day").textContent = w ? w.dearest : "–";

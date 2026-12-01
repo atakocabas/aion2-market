@@ -52,8 +52,12 @@ cheaper, craft then, and keep the difference. The app should make that call for 
     proposed 5 %);
   - S is above the item's 30-day median, so it's a spike and not a new normal.
   
-  Otherwise the item is **Keep for crafting**. Without a 7-day average, there's no signal; the item
-  keeps today's "normal" text.
+  Otherwise the item is **Keep for crafting**. Without a 7-day average there's no buy-back estimate;
+  the item keeps the page's existing sell / wait / normal signal.
+- **Spike (added in review):** "a spike" means the cheapest listing is at least 10 % over the item's
+  own 7-day average (`REBUY_SPIKE`) as well as above its 30-day median, so a structurally cheaper
+  conversion route alone never triggers "sell" at a normal price.
+- **Selling price in the profit:** one under the cheapest listing, the price the page tells you to list at.
 - **Row text:** sell at S → buy back around B (via the item itself, or e.g. "Radiant Odyle ÷9"),
   the cheapest weekday to buy (the market-wide weekday pattern the page already has), and the total
   profit for the units held.

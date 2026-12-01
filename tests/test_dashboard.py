@@ -186,7 +186,8 @@ def test_rebuy_when_a_spike_covers_the_tax():
     rows[0].update(typical=1000.0, median30=1000.0)
     a = dashboard.rebuy_advice(rows[0], {r["item_key"]: r for r in rows}, 12, owned=10)
     assert a["signal"] == "rebuy" and a["buy_back"] == 1000 and a["via_key"] == "610660030" and a["yield"] == 1
-    assert a["profit_unit"] == 320 and a["profit_total"] == 3200 and not a["thin"]   # 1500*0.88 - 1000
+    assert a["sell_price"] == 1499 and a["profit_unit"] == 319 and a["profit_total"] == 3191 and not a["thin"]
+    # listed 1 under the cheapest: 1499 * 0.88 - 1000
 
 
 def test_rebuy_buys_back_through_the_cheapest_conversion():
@@ -196,7 +197,8 @@ def test_rebuy_buys_back_through_the_cheapest_conversion():
     rows[1].update(typical=4500.0)                # 4500 / 9 = 500 per Fine Ruby
     # rows[2] has no typical: never a route
     a = dashboard.rebuy_advice(rows[0], {r["item_key"]: r for r in rows}, 12, owned=10)
-    assert (a["via_key"], a["yield"], a["buy_back"], a["profit_unit"]) == ("610610016", 9, 500, 820)
+    assert (a["via_key"], a["yield"], a["buy_back"], a["profit_unit"]) == ("610610016", 9, 500, 819)
+    assert "Radiant Odyle ÷9" in a["why"]
 
 
 def test_keep_when_tax_eats_the_gain_or_the_price_is_the_new_normal():
@@ -237,6 +239,18 @@ def test_rebuy_advice_skips_non_materials_bogus_listings_and_warns_on_thin_marke
     assert dashboard.rebuy_advice(rows[0], by, 12, owned=5) is None
 
 
+def test_rebuy_texts_name_the_market_route_skip_the_badge_and_format_counts():
+    rows = _mat_rows(("610660030", "Fine Ruby Gemstone", 1500.0, 1200))
+    rows[0].update(typical=1000.0, median30=1000.0)
+    by = {r["item_key"]: r for r in rows}
+    a = dashboard.rebuy_advice(rows[0], by, 12, owned=1500)
+    assert "Fine Ruby Gemstone ile" not in a["why"] and "marketten" in a["why"]       # buying the item itself
+    assert "1.500 adet" in a["why"] and "1.200 ilan" in a["why"]                       # thin text, TR thousands
+    rows[0]["price"] = 1050.0
+    keep = dashboard.rebuy_advice(rows[0], by, 12, owned=5)
+    assert not keep["why"].startswith("Üretime sakla")                                 # the badge already says it
+
+
 def test_inventory_view_gives_materials_the_rebuy_signal():
     s = Store(":memory:")
     _series(s, "610660030", [(NOW - d * DAY, 1000.0) for d in range(10, 0, -1)] + [(NOW - 60, 1500.0)])
@@ -245,6 +259,8 @@ def test_inventory_view_gives_materials_the_rebuy_signal():
     (item,) = view["items"]
     assert item["signal"] == "rebuy" and item["rebuy"]["profit_total"] > 0
     assert view["rebuy_value"] == item["rebuy"]["profit_total"]
+    # "worth selling" now counts sell-and-buy-back items too
+    assert view["sell_count"] == 1 and view["sell_value"] == item["value_net"]
 
 
 def test_weekday_pattern_finds_the_cheap_day():
