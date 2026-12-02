@@ -227,6 +227,19 @@ async function loadServers() {
   }
 }
 
+// Where the newest price for this server came from, and when (dashboard.latest_origin).
+const ORIGIN_LABEL = { local: "oyundan", exchange: "aion2.exchange", shared: "ortak veri" };
+const ORIGIN_HELP = {
+  local: "Bu bilgisayarda oyunda market açıldığında okundu",
+  exchange: "aion2.exchange sitesinden çekildi",
+  shared: "Ortak veriden, diğer oyuncuların gördüğü fiyatlardan geldi",
+};
+function showSource() {
+  const el = document.getElementById("source"), o = data.latest_origin;
+  el.textContent = o ? t("Son veri: {0} · {1}", t(ORIGIN_LABEL[o] || o), fmtTime(data.latest)) : t("Son veri: henüz yok");
+  el.title = o ? t(ORIGIN_HELP[o] || "") + "\n" + ago(data.latest) : "";
+}
+
 async function refresh() {
   try {
     await loadServers();
@@ -240,6 +253,7 @@ async function refresh() {
     if (state.view === "sales") salesData = await loadSales(qs);
     fillCategories();
     document.getElementById("status").textContent = t("Güncellendi {0}", new Date().toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+    showSource();
     render();
     if (selected) openItem(selected, true);
   } catch (e) {

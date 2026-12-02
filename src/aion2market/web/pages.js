@@ -180,7 +180,7 @@ function renderCross(list) {
 }
 
 /* ---------- inventory page ---------- */
-const SIGNAL_LABEL = { sell: "Sat", hold: "Bekle", normal: "Normal", check: "Kontrol et" };
+const SIGNAL_LABEL = { sell: "Sat", hold: "Bekle", normal: "Normal", check: "Kontrol et", rebuy: "Sat, geri al", keep: "Üretime sakla" };
 
 function renderInventory() {
   const sig = state.invSignal || "", place = invPlace();
@@ -188,12 +188,13 @@ function renderInventory() {
   document.querySelectorAll("#invSignal button").forEach(b => b.classList.toggle("on", b.dataset.g === sig));
   const rows = invTable.sort(invData.items.filter(r => passesCommon(r) && (!sig || r.signal === sig)));
   invTable.renderHead();
-  const sells = invData.items.filter(r => r.signal === "sell");
+  const sells = invData.items.filter(r => r.signal === "sell" || r.signal === "rebuy");
   document.getElementById("i-total").textContent = invData.ts ? fmt(invData.total_value) : "–";
   document.getElementById("i-total-s").textContent = t("{0} satılabilir item çeşidi · kesinti sonrası", invData.items.length) +
     (worldOn() && invData.world_gain ? " · " + t("dünyada satılması gerekenlerle +{0}", fmt(invData.world_gain)) : "");
   document.getElementById("i-sell").textContent = sells.length ? fmt(invData.sell_value) : "–";
-  document.getElementById("i-sell-s").textContent = t('{0} item "Sat" önerisinde', sells.length);
+  document.getElementById("i-sell-s").textContent = t('{0} item "Sat" ya da "Sat, geri al" önerisinde', sells.length) +
+    (invData.rebuy_value ? " · " + t("geri alınca +{0} kâr", fmt(invData.rebuy_value)) : "");
   document.getElementById("i-ts").textContent = invData.ts ? fmtTime(invData.ts) : t("henüz yok");
   const w = invData.weekdays;
   document.getElementById("i-day").textContent = w ? w.dearest : "–";
@@ -214,8 +215,8 @@ function renderInventory() {
       <td>${chg(r.week.change, r.week.partial, r.week.ts)}</td>
       <td class="price">${fmt(r.value_net)}</td>
       <td class="l"><span class="badge ${r.signal}">${t(SIGNAL_LABEL[r.signal])}</span>
-        ${r.signal === "sell" || r.signal === "check" ? `<span class="muted" style="font-size:12px"> ${t("{0}'den listele", fmt(r.suggest_price))}</span>` : ""}
-        <span class="why">${esc(r.why)}</span></td>
+        ${["sell", "check", "rebuy"].includes(r.signal) ? `<span class="muted" style="font-size:12px"> ${t("{0}'den listele", fmt(r.suggest_price))}</span>` : ""}
+        <span class="why">${esc(r.why)}${r.signal === "rebuy" && invData.weekdays ? " · " + esc(t("en ucuz gün: {0}", invData.weekdays.cheapest)) : ""}</span></td>
     </tr>`;
   }).join("");
   const empty = document.getElementById("invEmpty");
@@ -226,6 +227,7 @@ function renderInventory() {
   const invFoot = document.getElementById("invFoot");
   invFoot.innerHTML = help(invFoot, "Öneriler nasıl hesaplanıyor?",
     t('"Sat": fiyat 7 gün ortalamasının en az %10 üstünde ya da 7 günde en az %15 yükselmiş. "Bekle": 7 gün ortalamasının en az %10 altında. ') +
+    t("Odyle ve üretim malzemeleri için: \"Sat, geri al\": fiyat bir sıçrama (7 gün ortalamasının en az %10 üstünde ve 30 günlük medyanın üstünde) ve şimdi satıp en ucuz yoldan geri almak vergi sonrası geri alma maliyetinin en az %5'i kadar kâr bırakıyor. Geri alma maliyeti 7 gün ortalamalarıyla hesaplanır: itemin kendisi ya da ona dönüşen bir üst kademe veya Odyle (verdiği adede bölünerek). Diğer durumlarda \"Üretime sakla\". ") +
     t("Önerilen fiyat, en ucuz ilanın 1 altı (en ucuz ilan uydurmaysa 7 gün ortalaması). Market kesintisi {0}. ", pctRaw(invData.fee_pct ?? 12)) +
     (up.length ? t("Markette şu an ilanı olmayan {0} item listede yok: {1}.", up.length,
                    up.slice(0, 6).map(u => esc(u.name || u.item_key) + " ×" + u.count +
