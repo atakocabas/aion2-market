@@ -207,62 +207,53 @@ def run_background(db: Path, stop_file: Path, notifier=None) -> None:
 
 
 def run_live(args, store: Store) -> int:
-    from scapy.all import AsyncSniffer, conf
+    from scapy.all import conf
 
-    from .capture import parse_packet
+    from .rawcap import GAME_FILTER, MARKET_FILTER, RawSniffer
 
     keylog = KeyLog(args.keylog)
     notifier = make_notifier(args)
     tracker = Tracker(keylog, store, args.host, notifier)
     packets: queue.Queue = queue.Queue()
 
-    def on_packet(pkt):
-        p = parse_packet(pkt)
-        if p is not None:
-            packets.put(p)
-
     iface = args.iface or str(conf.iface)
     # The system default may not be where the market traffic goes (VPN, ExitLag, several network cards).
     market_ifaces = [iface] if args.iface else market_interfaces(iface, args.host)
-    sniffer = AsyncSniffer(iface=market_ifaces if len(market_ifaces) > 1 else iface, filter="tcp port 443",
-                           prn=on_packet, store=False)
-    sniffer.start()
-    # The game's own connection (inventory). With ExitLag it runs over loopback, so listen there too.
+    sniffer = RawSniffer(market_ifaces, MARKET_FILTER, packets.put)
+    # From here on every exit must stop the listeners, or they keep filling queues nobody reads.
     game, game_sniffer = None, None
-    if not args.no_inventory:
-        from .capture import _route_iface
-        game = GameTracker(store)
-        game_packets: queue.Queue = queue.Queue()
-        game_ifaces = [iface] + [str(lo) for lo in [_route_iface("127.0.0.1")] if lo is not None and str(lo) != iface]
-
-        def on_game_packet(pkt):
-            p = parse_packet(pkt)
-            if p is not None and p["payload"]:
-                game_packets.put(p)
-        game_sniffer = AsyncSniffer(iface=game_ifaces if len(game_ifaces) > 1 else game_ifaces[0],
-                                    filter="tcp and not port 443", prn=on_game_packet, store=False)
-        game_sniffer.start()
-        print("Envanter: oyunun bağlantısı dinleniyor (oyuna her girişte güncellenir)")
-    next_game_poll = 0.0
-    print(f"Dinleniyor: {', '.join(market_ifaces)}  anahtarlar: {args.keylog}  veritabanı: {args.db}  — durdurmak için Ctrl+C")
-    print(f"Bildirim kanalları: {', '.join(notifier.channels) or 'yok'}")
-    if not args.keylog.exists():
-        print("Uyarı: anahtar dosyası henüz yok. Steam ve oyun SSLKEYLOGFILE ayarlandıktan sonra açılmış olmalı.")
-    keylog_seen = None
-    stop_file = Path(args.stop_file) if args.stop_file else None
     stop_names = threading.Event()
-    if not args.no_item_info:
-        threading.Thread(target=_item_info_loop, args=(args.db, stop_names), daemon=True).start()
-    if sync.share_url(store):
-        print(f"Ortak veri {'açık' if sync.enabled(store) else 'kapalı'}: açıkken her dakika eşitlenir")
-    threading.Thread(target=_sync_loop, args=(args.db, stop_names, notifier), daemon=True).start()
-    if exchange.server_of(store) is not None:
-        print(f"aion2.exchange açık: sunucu {exchange.server_of(store)}, "
-              f"{exchange.INTERVAL // 60} dakikada bir")
-    # Always running: the server becomes known once the game opens the market.
-    threading.Thread(target=_exchange_loop, args=(args.db, stop_names, notifier), daemon=True).start()
-    next_poll = time.time() + 1.0
     try:
+        # The game's own connection (inventory). With ExitLag it runs over loopback, so listen there too.
+        if not args.no_inventory:
+            from .capture import _route_iface
+            game = GameTracker(store)
+            game_packets: queue.Queue = queue.Queue()
+            game_ifaces = [iface] + [str(lo) for lo in [_route_iface("127.0.0.1")] if lo is not None and str(lo) != iface]
+
+            def on_game_packet(p):
+                if p["payload"]:                    # the filter drops nearly all empty ones already
+                    game_packets.put(p)
+            game_sniffer = RawSniffer(game_ifaces, GAME_FILTER, on_game_packet)
+            print("Envanter: oyunun bağlantısı dinleniyor (oyuna her girişte güncellenir)")
+        next_game_poll = 0.0
+        print(f"Dinleniyor: {', '.join(market_ifaces)}  anahtarlar: {args.keylog}  veritabanı: {args.db}  — durdurmak için Ctrl+C")
+        print(f"Bildirim kanalları: {', '.join(notifier.channels) or 'yok'}")
+        if not args.keylog.exists():
+            print("Uyarı: anahtar dosyası henüz yok. Steam ve oyun SSLKEYLOGFILE ayarlandıktan sonra açılmış olmalı.")
+        keylog_seen = None
+        stop_file = Path(args.stop_file) if args.stop_file else None
+        if not args.no_item_info:
+            threading.Thread(target=_item_info_loop, args=(args.db, stop_names), daemon=True).start()
+        if sync.share_url(store):
+            print(f"Ortak veri {'açık' if sync.enabled(store) else 'kapalı'}: açıkken her dakika eşitlenir")
+        threading.Thread(target=_sync_loop, args=(args.db, stop_names, notifier), daemon=True).start()
+        if exchange.server_of(store) is not None:
+            print(f"aion2.exchange açık: sunucu {exchange.server_of(store)}, "
+                  f"{exchange.INTERVAL // 60} dakikada bir")
+        # Always running: the server becomes known once the game opens the market.
+        threading.Thread(target=_exchange_loop, args=(args.db, stop_names, notifier), daemon=True).start()
+        next_poll = time.time() + 1.0
         while True:
             try:
                 for line in tracker.on_packet(packets.get(timeout=0.5)):
@@ -285,8 +276,8 @@ def run_live(args, store: Store) -> int:
                     print(line, flush=True)
                 next_poll = time.time() + 1.0
                 for s in (sniffer, game_sniffer):
-                    if s is not None and getattr(s, "exception", None) is not None:
-                        raise RuntimeError(f"paket dinleme durdu: {s.exception}") from s.exception
+                    if s is not None and not s.alive:
+                        raise RuntimeError(f"paket dinleme durdu: {s.exception or 'ağ arayüzü kapandı'}") from s.exception
                 seen = args.keylog.exists()
                 if seen != keylog_seen:
                     keylog_seen = seen
