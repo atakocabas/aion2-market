@@ -212,7 +212,7 @@ Servis, oyunun kendi bağlantısının sunucudan gelen tarafını da pasif olara
 
 Varsayılan sıralama 7 günde en çok yükselenden; son listeleme, 7 gün ortalamasının üstünde olma ve toplam değere göre de sıralanabilir. Sağ üstteki kartta haftanın en pahalı günü (satmak için) yazar.
 
-Sayfanın üstündeki **Çanta / Depo / Tümü** düğmeleri hangi envanterin gösterileceğini seçer: çanta, depo (warehouse) ya da ikisinin item başına toplamı. Depo da oyun sırasında canlı güncellenir; ilk kez görünmesi için bir sonraki oyuna giriş beklenir. Seçim tarayıcıda hatırlanır; öneri kuralları üçünde de aynıdır.
+Sayfanın üstündeki **Çanta / Depo / Tümü** düğmeleri hangi envanterin gösterileceğini seçer: çanta, depo (warehouse) ya da ikisinin item başına toplamı (varsayılan: Tümü). Depo da oyun sırasında canlı güncellenir; ilk kez görünmesi için bir sonraki oyuna giriş beklenir. Seçim tarayıcıda hatırlanır; öneri kuralları üçünde de aynıdır.
 
 Sınırlar: kuşanılmış ekipman aynı mesajlarda gelir ama sayılmaz. Servis oyun açıkken başlatıldıysa canlı güncelleme bir sonraki girişe kadar bekler (değişiklikler, girişte gelen listeye göre uygulanır). Markette alım satımın ve postanın nasıl geldiği henüz kaydedilmedi. Kayıtlı bir yakalamadan içe aktarmak için: `.venv\Scripts\python -m aion2market.inventory import captures\<kayıt>`.
 

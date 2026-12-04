@@ -2,6 +2,7 @@ import http.client
 import json
 import threading
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -525,3 +526,8 @@ def test_says_where_the_newest_price_came_from():
     s.add_snapshots(NOW - 10, 12306, [("2", 19.0, 1)])
     assert dashboard.item_rows(s, NOW, server_id=12306)["latest_origin"] == "local"
     assert dashboard.item_rows(Store(":memory:"), NOW)["latest_origin"] is None
+
+
+def test_inventory_page_counts_the_warehouse_by_default():
+    core = (Path(dashboard.__file__).parent / "web" / "core.js").read_text(encoding="utf-8")
+    assert 'INV_PLACES.includes(state.invPlace) ? state.invPlace : "all"' in core
