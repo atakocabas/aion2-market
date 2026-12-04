@@ -64,6 +64,26 @@ def test_world_server_id_is_learned_from_the_request():
     assert [x["world"] for x in s.servers()] == [True]
 
 
+def _earnings(s, server, now):
+    req = HttpMessage(f"GET /trade/v1.0/me/earnings?game_server_id={server} HTTP/1.1", {}, b"")
+    handle_exchange(s, req, HttpMessage("HTTP/1.1 200 OK", {}, b'{"total_count":"0","deliveries":[]}'), now=now)
+
+
+def test_world_server_stays_where_the_prices_are():
+    # the game asks for earnings on 73 and 93 every few minutes; only 73 ever had prices
+    s = Store(":memory:")
+    handle_exchange(s, *_summary(WORLD, [("1", 80, 9)]), now=NOW)
+    _earnings(s, 73, NOW + 1)
+    _earnings(s, 93, NOW + 2)
+    assert s.world_server() == WORLD
+    s.set_world_server(93)                  # left there by 0.3.11 and older: the next earnings check repairs it
+    _earnings(s, 73, NOW + 3)
+    _earnings(s, 93, NOW + 4)
+    assert s.world_server() == WORLD
+    handle_exchange(s, *_summary(93, [("1", 70, 2)]), now=NOW + 5)      # prices do move it
+    assert s.world_server() == 93
+
+
 def test_world_policies_set_the_world_fee_only():
     s = Store(":memory:")
     assert world_fee_pct(s) == 22.0

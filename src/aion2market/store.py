@@ -192,6 +192,10 @@ class Store:
         self.db.commit()
         return cur.rowcount
 
+    def has_prices(self, server_id: int) -> bool:
+        return self.db.execute("SELECT 1 FROM price_snapshots WHERE server_id = ? LIMIT 1",
+                               (server_id,)).fetchone() is not None
+
     def home_server(self) -> int | None:
         """The (own) server market this computer's game client used most recently; never the World Market."""
         world = self.world_server()

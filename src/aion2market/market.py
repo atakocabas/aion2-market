@@ -124,9 +124,13 @@ def handle_exchange(store: Store, request: HttpMessage, response: HttpMessage,
         return []
     server_id = request_server_id(target, req)
     if world:
-        if not server_id or server_id == store.home_server():
+        if not server_id or (server_id > WORLD_MAX_ID and server_id == store.home_server()):
             server_id = WORLD_FALLBACK_ID
-        if store.world_server() != server_id:
+        # The game also checks /me/earnings on World Market servers the player doesn't trade on (73 and 93 seen),
+        # so only prices move the World Market away from a server that has some.
+        current = store.world_server()
+        prices = path.endswith("/sales/valid/summary/min_unit_price") and bool(resp.get("list"))
+        if current != server_id and (prices or current is None or not store.has_prices(current)):
             store.set_world_server(server_id)
     stamp = datetime.fromtimestamp(ts).strftime("%H:%M:%S")
 
