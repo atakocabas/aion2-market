@@ -16,7 +16,8 @@ def _no_breakdown(monkeypatch, request):
 
 def _prices(**overrides):
     """Every Guard material at 10, outputs unlisted unless overridden."""
-    prices = {key: {"price": 10.0, "count": 5} for step in GUARD["steps"] for key, _, _ in step["materials"]}
+    prices = {key: {"price": 10.0, "count": 5} for step in GUARD["steps"] for key, _, _ in step["materials"]
+              if not recipes.is_equipment(key)}
     prices.update({k: {"price": v, "count": 3} for k, v in overrides.items()})
     return prices
 
@@ -31,7 +32,7 @@ def test_craft_costs_accumulate_with_expected_tries():
     assert s1["attempt_cost"] == 100 and s1["craft_cost"] == round(100 * 4.295471)        # 10 units x 10
     assert s2["craft_cost"] == round(100 * 4.295471 + 140 * 4.226813)                      # 14 units in step 2
     assert s1["best"] == "craft" and s1["market_price"] is None
-    assert g["route"] == "Baştan üret (1-4. adımlar)"
+    assert g["route"] == "Baştan üret (1-8. adımlar)"          # now through the item level 102 upgrades
 
 
 def test_buying_a_cheap_tier_cuts_the_route_and_profit_counts_the_fee():
@@ -39,9 +40,11 @@ def test_buying_a_cheap_tier_cuts_the_route_and_profit_counts_the_fee():
     g = _guard(_prices(**{artisan: 1000.0, "115030021": 1_000_000.0}))
     s3, s4 = g["steps"][2]["result"], g["steps"][3]["result"]
     assert s3["best"] == "buy" and s3["cost"] == 1000
-    assert s4["best"] == "craft" and s4["craft_cost"] == round(1000 + 500 * 4.226543)      # 50 units in step 4
+    # step 4: the normal item plus succession materials (15 units) beats waiting for the 25 % proc
+    assert s4["best"] == "craft" and s4["by_succession"]
+    assert s4["craft_cost"] == round(1000 + 500 * 1.056636 + 150) < round(1000 + 500 * 4.226543)
     assert s4["sell_profit"] == round(1_000_000 * 0.88 - s4["craft_cost"])
-    assert g["route"] == "Artisan's Splendent Orichalcum Guard al, 4. adımı üret"
+    assert g["route"] == "Artisan's Splendent Orichalcum Guard al, 4-8. adımları üret"
     normal = g["steps"][3]["normal_result"]
     assert normal["craft_cost"] == round(1000 + 500 * 1.056636)
 
@@ -87,7 +90,7 @@ def _names(keys):
 def test_chains_are_built_from_recipe_data():
     """The Asmodian Guard chain the app started with, now generated from the recipe data."""
     steps = GUARD["steps"]
-    assert [s["output"][0] for s in steps] == ["115050016", "115040014", "115030014", "115030021"]
+    assert [s["output"][0] for s in steps][:4] == ["115050016", "115040014", "115030014", "115030021"]
     assert steps[3]["normal_output"][0] == "115030019"
     assert sorted((k, q) for k, _, q in steps[0]["materials"]) ==         [("610530001", 5), ("610610013", 2), ("610710001", 3)]
     assert {(c["slot"], c["race"]) for c in recipes.CHAINS} >= {("Longsword", "Asmodians"), ("Greatsword", "Elyos")}
@@ -150,8 +153,10 @@ def test_recipes_of_the_normal_last_tier():
     assert (r["materials"][0]["item_key"], r["materials"][0]["price"], r["materials"][0]["via"]) == \
         ("115030014", 1000.0, "market")                                      # buying the tier before is cheaper
     assert r["cost"] == 500 and r["unit_cost"] == round(1000 + 500 * 1.056636)
-    [combo] = crafting.recipes_of("115030021", prices)
+    combo, by_succession = crafting.recipes_of("115030021", prices)
     assert combo["combo"] and combo["unit_cost"] == round(1000 + 500 * 4.226543)
+    assert by_succession["succession"] and by_succession["tries"] == 1.0
+    assert by_succession["unit_cost"] == round(1000 + 500 * 1.056636 + 150)
     del prices["610530001"]                                                  # a material without a price
     [r] = crafting.recipes_of(GUARD["steps"][0]["output"][0], prices)
     assert r["cost"] is None and r["unit_cost"] is None
@@ -161,7 +166,7 @@ def test_recipes_of_follow_the_race_and_unknown_items_have_none():
     assert crafting.recipes_of("1", _prices()) == [] and not crafting.has_recipe("1")
     assert crafting.has_recipe("115030019") and crafting.has_recipe("610710001")
     # the other race's item is still explained when it is the only recipe there is
-    assert len(crafting.recipes_of("115030021", _prices(), race="Elyos")) == 1
+    assert len(crafting.recipes_of("115030021", _prices(), race="Elyos")) == 2     # the proc and the succession route
     both = next(k for k in {r["key"] for r in recipes.SINGLES}
                 if {r["race"] for r in recipes.recipes_for(k)} >= {"Elyos", "Asmodians"})
     assert {r["race"] for r in crafting.recipes_of(both, {})} >= {"Elyos", "Asmodians"}
@@ -184,3 +189,49 @@ def test_parse_page_reads_recipe_cards():
     [r] = recipes.parse_page(card, "Blacksmithing")
     assert (r["key"], r["qty"], r["mastery"], r["race"], r["category"]) == ("610710001", 10, 25, None, "Materials")
     assert r["materials"] == [["610620013", "Orichalcum Ore", 20], ["630541001", "Orichalcum Solvent (Bound)", 10]]
+
+
+def _longsword(race="Elyos"):
+    return next(c for c in recipes.CHAINS if c["slot"] == "Longsword" and c["race"] == race)
+
+
+def test_longsword_chain_runs_through_the_succession_tiers_to_item_level_102():
+    names = [s["output"][1] for s in _longsword()["steps"]]
+    assert names[3:] == ["Splendent True Dragon Lord Longsword", "White Dragon Lord Longsword",
+                         "Splendent White Dragon Lord Longsword", "Wise Dragon Lord Longsword",
+                         "Splendent Wise Dragon Lord Longsword"]
+    assert all(s["tries"] == 1.0 and s["mastery"] is None for s in _longsword()["steps"][4:])
+    assert _longsword("Asmodians")["steps"][-1]["output"][1] == "Splendent Ebony Dragon Lord Longsword"
+    # the upgrade tiers' items and materials are tracked on the market too
+    assert _longsword()["steps"][-1]["output"][0] in recipes.all_keys()
+
+
+def test_an_upgrade_eats_the_chains_own_artisan_splendent_at_its_cheapest_route():
+    chain = _longsword()
+    prices = {k: {"price": 10.0, "count": 1} for s in chain["steps"] for k, n, _ in s["materials"]
+              if not recipes.is_equipment(k)}
+    prices.update({k: {"price": 10.0, "count": 1} for s in chain["steps"] if "succession" in s
+                   for k, _, _ in s["succession"]["materials"]})
+    plan = next(c for c in crafting.plan(prices, 12.0, race="Elyos") if c["slot"] == "Longsword")
+    artisan = plan["steps"][2]["result"]
+    white = plan["steps"][4]
+    line = next(m for m in white["materials"] if m["item_key"] == artisan["item_key"])
+    assert line["price"] == artisan["exact_cost"] and line["via"] == "craft"       # not an unpriced market lookup
+    assert white["result"]["cost"] is not None and plan["steps"][-1]["result"]["cost"] is not None
+    # buying the Artisan's piece cheaply is used by the upgrade as well
+    prices[artisan["item_key"]] = {"price": 5.0, "count": 1}
+    cheap = next(c for c in crafting.plan(prices, 12.0, race="Elyos") if c["slot"] == "Longsword")
+    line = next(m for m in cheap["steps"][4]["materials"] if m["item_key"] == artisan["item_key"])
+    assert line["price"] == 5.0 and line["via"] == "market"
+
+
+def test_parse_upgrades_reads_the_base_item_and_materials():
+    html = ('<article><div><a href="/db/items/110230095">White Dragon Lord Longsword</a>'
+            '<span>Longsword</span><span>Elyos</span><div>Upgrades</div><div>'
+            '<a href="/db/items/110230017"><span>Splendent True Dragon Lord Longsword</span></a></div>'
+            '<div>Materials</div><div><a href="/db/items/110230013"><img src="x"/><span>Artisan\'s Splendent</span>'
+            '<span>\u00d7<!-- -->1</span></a><a href="/db/items/610710007"><img src="y"/><span>Fine Hard Balaur Horn</span>'
+            '<span>\u00d7<!-- -->29</span></a></div></div></article>')
+    [u] = recipes.parse_upgrades(html, "Blacksmithing")
+    assert (u["key"], u["base"], u["race"], u["category"]) == ("110230095", "110230017", "Elyos", "Longsword")
+    assert u["materials"] == [["110230013", "Artisan\'s Splendent", 1], ["610710007", "Fine Hard Balaur Horn", 29]]
