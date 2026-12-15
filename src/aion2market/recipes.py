@@ -22,6 +22,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .recipe_data import RECIPES
+from .upgrade_data import UPGRADES
 
 STEP_TRIES = {1: 4.295471, 2: 4.226813, 3: 4.130642, 4: 4.226543}
 LAST_NORMAL_TRIES = 1.056636
@@ -56,8 +57,29 @@ def _chain_of(group: list[dict]) -> dict | None:
             step["normal_output"] = (r["key"], r["name"])
             step["normal_tries"] = LAST_NORMAL_TRIES
         steps.append(step)
+    _add_upgrades(steps, group[0]["race"])
     first = group[0]
     return {"slot": first["category"], "profession": first["profession"], "race": first["race"], "steps": steps}
+
+
+UPGRADE_TRIES = 1.0            # succession upgrades are materials only, no proc
+
+
+def _add_upgrades(steps: list[dict], race: str | None) -> None:
+    """Append the succession tiers (item level 78, 94, 102 ...) after the last crafted step, and note the
+    guaranteed way to the last step's Splendent item (normal item + materials) as ``succession``."""
+    last = steps[-1]
+    by_base = {(u["base"], u["race"]): u for u in UPGRADES}
+    up = by_base.get((last["normal_output"][0], race))
+    if up and up["name"].startswith("Splendent"):
+        last["succession"] = {"materials": [tuple(m) for m in up["materials"]], "output": (up["key"], up["name"])}
+    bases = [last["output"][0]] + ([last["succession"]["output"][0]] if "succession" in last else [])
+    cur = next((b for b in bases if (b, race) in by_base), None)
+    while cur is not None and len(steps) < 16:
+        up = by_base[(cur, race)]
+        steps.append({"step": len(steps) + 1, "tries": UPGRADE_TRIES, "upgrade": True, "mastery": None,
+                      "materials": [tuple(m) for m in up["materials"]], "output": (up["key"], up["name"])})
+        cur = up["key"] if (up["key"], race) in by_base else None
 
 
 def _build() -> tuple[list[dict], list[dict]]:
@@ -101,6 +123,9 @@ def all_keys() -> set[str]:
             keys.add(step["output"][0])
             if "normal_output" in step:
                 keys.add(step["normal_output"][0])
+            if "succession" in step:
+                keys.add(step["succession"]["output"][0])
+                keys.update(m[0] for m in step["succession"]["materials"] if not is_npc_item(m[1]))
             keys.update(m[0] for m in step["materials"] if not is_npc_item(m[1]))
     for r in SINGLES:
         if not is_npc_item(r["name"]):
@@ -135,6 +160,56 @@ def parse_page(text: str, profession: str) -> list[dict]:
                     "profession": profession, "category": category, "mastery": mastery, "race": race,
                     "qty": qty, "materials": mats})
     return out
+
+
+SUCCESSION = "https://aion2.app/db/crafting?section=succession&group={group}&page={page}"
+
+
+def parse_upgrades(text: str, profession: str) -> list[dict]:
+    """The upgrade cards (<article>) of one aion2.app succession page: an item made from another item."""
+    out = []
+    for art in re.findall(r"<article.*?</article>", text, re.S):
+        product = re.search(r'<a [^>]*href="/db/items/(\d+)"[^>]*>([^<]+)</a>', art)
+        base = re.search(r'Upgrades</div><div[^>]*><a [^>]*href="/db/items/(\d+)"[^>]*>(?:<img[^>]*/>)?<span[^>]*>([^<]+)</span>', art)
+        mats = [[k, html.unescape(n), int(q)] for k, n, q in re.findall(
+            r'href="/db/items/(\d+)">(?:<img[^>]*/>)?<span[^>]*>([^<]+)</span><span[^>]*>[^<]*?(?:<!-- -->)?(\d+)</span>',
+            art[art.find("Materials</div>"):])]
+        tags = [html.unescape(t).strip() for t in re.findall(r"<span[^>]*>([^<]+)</span>", art[:art.find("Upgrades</div>")])]
+        if not product or not base or not mats:
+            continue
+        race = next((t for t in tags if t in ("Elyos", "Asmodians")), None)
+        category = next((t for t in tags if t not in ("Elyos", "Asmodians")), "")
+        out.append({"key": product.group(1), "name": html.unescape(product.group(2)).strip(),
+                    "base": base.group(1), "base_name": html.unescape(base.group(2)).strip(),
+                    "profession": profession, "category": category, "race": race, "materials": mats})
+    return out
+
+
+def fetch_upgrades(delay: float = 1.0, progress=print) -> list[dict]:
+    upgrades = []
+    for profession in PROFESSIONS:
+        seen_first = None
+        for page in range(1, 50):
+            req = urllib.request.Request(SUCCESSION.format(group=profession, page=page),
+                                         headers={"User-Agent": "aion2market (recipes)"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                found = parse_upgrades(resp.read().decode("utf-8"), profession)
+            time.sleep(delay)
+            if not found or (seen_first is not None and found[0] == seen_first):
+                break
+            seen_first = seen_first or found[0]
+            upgrades += found
+            progress(f"{profession} yükseltme sayfa {page}: {len(found)} tarif")
+    unique = {(u["key"], u["race"], u["base"]): u for u in upgrades}
+    return sorted(unique.values(), key=lambda u: (u["profession"], u["category"], u["race"] or "", u["base"], u["key"]))
+
+
+def write_upgrade_data(upgrades: list[dict], path: Path = Path(__file__).with_name("upgrade_data.py")) -> None:  # noqa: B008
+    lines = ['"""Generated by `python -m aion2market.recipes update` from aion2.app\'s succession database. Do not edit."""',
+             "", "UPGRADES: list[dict] = ["]
+    lines += [f"    {u!r}," for u in upgrades]
+    lines += ["]", ""]
+    path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def fetch_all(delay: float = 1.0, progress=print) -> list[dict]:
@@ -173,6 +248,9 @@ def main(argv: list[str] | None = None) -> int:
     recipes = fetch_all()
     write_data(recipes)
     print(f"{len(recipes)} tarif yazıldı.")
+    upgrades = fetch_upgrades()
+    write_upgrade_data(upgrades)
+    print(f"{len(upgrades)} yükseltme tarifi yazıldı.")
     return 0
 
 

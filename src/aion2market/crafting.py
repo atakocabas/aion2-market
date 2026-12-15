@@ -55,23 +55,39 @@ def recipe_cost(recipe: dict, prices: dict[str, dict], _seen: frozenset = frozen
     return total, lines, npc
 
 
-def _step_cost(step: dict, prices: dict[str, dict]) -> tuple[float | None, list[dict], bool]:
-    return recipe_cost({"materials": step["materials"]}, prices)
+def _step_cost(step: dict, prices: dict[str, dict], known: dict[str, dict] | None = None,
+               materials: list | None = None) -> tuple[float | None, list[dict], bool]:
+    """Material cost of one attempt. ``known`` maps item keys of this chain's earlier tiers to their tier:
+    an upgrade that eats e.g. the Artisan's Splendent piece pays that tier's own cheapest route."""
+    mats = step["materials"] if materials is None else materials
+    own = [m for m in mats if known and m[0] in known and known[m[0]]["exact_cost"] is not None]
+    cost, lines, npc = recipe_cost({"materials": [m for m in mats if m not in own]}, prices)
+    for key, name, qty in own:
+        tier = known[key]  # type: ignore[index]
+        lines.append({"item_key": key, "name": name, "qty": qty, "price": tier["exact_cost"],
+                      "via": "market" if tier["best"] == "buy" else "craft"})
+        cost = None if cost is None else cost + tier["exact_cost"] * qty
+    return cost, lines, npc
 
 
 def _tier(output: tuple[str, str], tries: float, attempt_cost: float | None, prev_best: dict | None,
-          prices: dict[str, dict], fee_pct: float) -> dict:
+          prices: dict[str, dict], fee_pct: float, alt_craft: float | None = None) -> dict:
     key, name = output
     market = prices.get(key, {}).get("price")
     world = prices.get(key, {}).get("world_price")
     buy = market if world is None or (market is not None and market <= world) else world
     prev_exact = prev_best["exact_cost"] if prev_best else 0        # unrounded, so errors don't pile up
     craft = None if attempt_cost is None or prev_exact is None else attempt_cost * tries + prev_exact
+    proc_craft = craft                                  # waiting for the proc, or the plain recipe
+    by_succession = alt_craft is not None and (craft is None or alt_craft < craft)
+    if by_succession:
+        craft = alt_craft
     options = [(c, how) for c, how in ((buy, "buy"), (craft, "craft")) if c is not None]
     cost, how = min(options) if options else (None, None)
     return {
         "world_price": world, "buy_world": how == "buy" and buy is not None and buy == world and buy != market,
-        "item_key": key, "name": name, "tries": tries,
+        "item_key": key, "name": name, "tries": tries, "by_succession": by_succession,
+        "proc_craft_cost": None if proc_craft is None else round(proc_craft),
         "attempt_cost": None if attempt_cost is None else round(attempt_cost),
         "expected_material_cost": None if attempt_cost is None else round(attempt_cost * tries),
         "market_price": market, "listings": prices.get(key, {}).get("count"),
@@ -98,15 +114,30 @@ def plan(prices: dict[str, dict], fee_pct: float = 12.0, lang: str = "tr", race:
 
 def _plan_chain(chain: dict, prices: dict[str, dict], fee_pct: float, lang: str) -> dict:
     steps, prev, npc = [], None, False
+    known: dict[str, dict] = {}          # this chain's earlier tiers by item key
     for step in chain["steps"]:
-        attempt, lines, step_npc = _step_cost(step, prices)
+        attempt, lines, step_npc = _step_cost(step, prices, known)
         npc = npc or step_npc
-        tier = _tier(step["output"], step["tries"], attempt, prev, prices, fee_pct)
-        entry = {"step": step["step"], "materials": lines, "result": tier, "npc": step_npc}
+        entry = {"step": step["step"], "materials": lines, "npc": step_npc}
+        alt = None
         if "normal_output" in step:
             entry["normal_result"] = _tier(step["normal_output"], step["normal_tries"], attempt, prev,
                                            prices, fee_pct)
+            if "succession" in step:
+                # the normal item plus the succession materials: no proc to wait for
+                s_cost, _, s_npc = recipe_cost({"materials": step["succession"]["materials"]}, prices)
+                normal_cost = entry["normal_result"]["exact_cost"]
+                if s_cost is not None and normal_cost is not None:
+                    alt = normal_cost + s_cost
+                    npc = npc or s_npc
+        tier = _tier(step["output"], step["tries"], attempt, prev, prices, fee_pct, alt)
+        entry["result"] = tier
         steps.append(entry)
+        known[step["output"][0]] = tier
+        if "succession" in step:
+            known[step["succession"]["output"][0]] = tier
+        if "normal_result" in entry:
+            known[step["normal_output"][0]] = entry["normal_result"]
         prev = tier
     return {"slot": chain["slot"], "profession": chain["profession"], "race": chain["race"],
             "steps": steps, "route": route(steps, lang), "npc": npc}
@@ -119,6 +150,8 @@ for _chain in CHAINS:
         _CHAIN_RESULTS.setdefault(_step["output"][0], []).append((_chain, _i, False))
         if "normal_output" in _step:
             _CHAIN_RESULTS.setdefault(_step["normal_output"][0], []).append((_chain, _i, True))
+        if "succession" in _step:
+            _CHAIN_RESULTS.setdefault(_step["succession"]["output"][0], []).append((_chain, _i, False))
 
 
 def has_recipe(key: str) -> bool:
@@ -152,10 +185,26 @@ def recipes_of(key: str, prices: dict[str, dict], fee_pct: float = 12.0, race: s
                                  "price": prev["exact_cost"], "via": via, "has_recipe": True})
         out.append({"profession": chain["profession"], "category": chain["slot"],
                     "mastery": chain["steps"][i]["mastery"], "race": chain["race"], "qty": 1,
-                    "combo": not normal, "tries": tier["tries"], "materials": materials,
-                    "cost": tier["attempt_cost"], "unit_cost": tier["craft_cost"],
+                    "combo": not normal and not chain["steps"][i].get("upgrade"), "tries": tier["tries"],
+                    "materials": materials,
+                    "cost": tier["attempt_cost"], "unit_cost": tier["proc_craft_cost"],
                     "market_price": tier["market_price"],
                     "npc": steps[i]["npc"] or npc_before})
+        succ = chain["steps"][i].get("succession")
+        if succ and not normal:
+            # the guaranteed route to the Splendent item: the normal item, then the succession materials
+            s_cost, s_lines, s_npc = recipe_cost({"materials": succ["materials"]}, prices)
+            base = steps[i]["normal_result"]
+            out.append({"profession": chain["profession"], "category": chain["slot"],
+                        "mastery": chain["steps"][i]["mastery"], "race": chain["race"], "qty": 1,
+                        "combo": False, "tries": 1.0, "succession": True,
+                        "materials": [{"item_key": base["item_key"], "name": base["name"], "qty": 1,
+                                       "price": base["exact_cost"], "via": "market" if base["best"] == "buy" else "craft",
+                                       "has_recipe": True}] + _material_lines(s_lines),
+                        "cost": None if s_cost is None else round(s_cost),
+                        "unit_cost": None if s_cost is None or base["exact_cost"] is None
+                        else round(s_cost + base["exact_cost"]),
+                        "market_price": tier["market_price"], "npc": s_npc})
     for r in recipes_for(key):
         cost, lines, npc = recipe_cost(r, prices)
         out.append({"profession": r["profession"], "category": r["category"], "mastery": r["mastery"],
