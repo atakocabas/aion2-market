@@ -573,7 +573,7 @@ def cross_market(rows: list[dict], fee_pct: float, world_fee_pct: float, limit: 
     The selling side counts at sell_price() and needs CROSS_MIN_SELL_LISTINGS; bogus far-above-normal listings are
     never used on either side. Most Kinah per unit first, thin selling markets ranked down (see confidence)."""
     now = now or time.time()
-    out = []
+    ranked: list[tuple[float, dict]] = []
     for r in rows:
         w = r.get("world")
         if (not w or not r["count"] or not w["count"] or r.get("suspect") == "high" or w.get("suspect") == "high"
@@ -591,12 +591,13 @@ def cross_market(rows: list[dict], fee_pct: float, world_fee_pct: float, limit: 
         profit, direction, cost, sell_at, listings = max(options)
         if profit <= 0:
             continue
-        out.append({k: r[k] for k in ("item_key", "name", "official_name", "icon", "grade_name", "category",
-                                      "watched", "price", "count", "typical")}
+        found = ({k: r[k] for k in ("item_key", "name", "official_name", "icon", "grade_name", "category",
+                                    "watched", "price", "count", "typical")}
                    | {"world": w, "direction": direction, "profit": round(profit), "sell_at": round(sell_at),
-                      "ts": min(r["ts"], w["ts"]), "rank": profit * confidence(listings),
-                      "profit_pct": round(profit / cost * 100, 1)})
-    return sorted(out, key=lambda x: -x["rank"])[:limit]
+                      "ts": min(r["ts"], w["ts"]), "profit_pct": round(profit / cost * 100, 1)})
+        ranked.append((profit * confidence(listings), found))
+    ranked.sort(key=lambda x: -x[0])
+    return [found for _, found in ranked[:limit]]
 
 
 SELL_PREMIUM = 0.10     # "sell": at least 10 % above the item's 7-day average ...
