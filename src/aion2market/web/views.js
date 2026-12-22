@@ -37,7 +37,7 @@ function renderCraft() {
   const craftIntro = document.getElementById("craftIntro");
   craftIntro.innerHTML = t("Her kademe için en ucuz yol: marketten <b>al</b> ya da bir önceki kademenin en ucuz yolundan <b>üret</b>.") +
     `<span class="save">${t("≈ işaretli üretim maliyeti ve kârı beklenen deneme sayısına göre hesaplanır; şansa bağlı olduğu için gerçek sonuç sapabilir.")}</span>` +
-    help(craftIntro, "Nasıl hesaplanıyor?", t("Üretim maliyeti = bir denemenin malzemesi × beklenen deneme sayısı (her adımda %25 kombo ihtimali; 4. adımın normal sonucu ~1,06 denemede). " +
+    help(craftIntro, "Nasıl hesaplanıyor?", t("Üretim maliyeti = bir deneme × beklenen deneme sayısı − kalan normal itemlerin satışı. Her deneme, önceki kademenin Splendent itemini de harcar; %25 kombo (Splendent), ~%5 fail, gerisi normal item verir (4. adımın normal sonucu ~1,06 denemede). " +
       "Malzeme en ucuz yoldan hesaplanır: marketten, Odyle'dan ya da üst kademesinden dönüştürerek (mor) veya kendi tarifinden üreterek (yeşil). " +
       "NPC'den alınan (Bound) malzemelerin fiyatı bilinmediğinden maliyete katılmaz (+NPC). Kâr, market kesintisi ({0}) düşüldükten sonra. " +
       "Tarifler aion2.app'in crafting veritabanından (NCSOFT verisi), kombo oranları topluluğun tablosundan; şansa bağlı olduğundan gerçek maliyet sapabilir. Fiyatlar şu anki market listesi.",
@@ -65,11 +65,14 @@ function renderCraft() {
       <td class="price">${craftPrice(r)}</td><td>${money(r.revenue)}</td>
       <td>${profitCell(r.profit)}${r.profit_pct != null ? `<span class="save">${pct(r.profit_pct)}</span>` : ""}</td></tr>`).join("")
     : `<tr><td colspan="6" class="empty">${t("Bu meslekte tek adımlı tarif yok.")}</td></tr>`;
-  const tierRow = (st, x, normal) => `<tr data-key="${x.item_key}" class="${normal ? "normal" : ""}">
+  // every attempt also uses up one item of the tier before
+  const prevLine = p => p && p.exact_cost != null ? matLine({ item_key: p.item_key, name: p.name, qty: 1, price: p.exact_cost,
+    icon: p.icon, grade_name: p.grade_name, via: p.best === "craft" ? "craft" : p.buy_world ? "world" : "market" }) : "";
+  const tierRow = (st, x, normal, prev) => `<tr data-key="${x.item_key}" class="${normal ? "normal" : ""}">
       <td class="rank">${normal ? "" : st.step}</td>
-      <td class="l">${named(x)}${normal ? "" : `<div class="mats">${st.materials.map(matLine).join("")}</div>`}</td>
+      <td class="l">${named(x)}${normal ? "" : `<div class="mats">${prevLine(prev)}${st.materials.map(matLine).join("")}</div>`}</td>
       <td>${money(x.attempt_cost)}<span class="save">× ${t("{0} deneme", PF.format(x.tries))}${normal ? t(" (normal sonuç)") : ""}</span></td>
-      <td>${approx(x.craft_cost)}</td><td class="price">${craftPrice(x)}</td>
+      <td${x.leftover ? ` title="${leftoverText(x.leftover)}"` : ""}>${approx(x.craft_cost)}${x.leftover && x.leftover.income && !x.by_succession ? `<span class="save">${t("normaller −{0}", fmt(x.leftover.income))}</span>` : ""}</td><td class="price">${craftPrice(x)}</td>
       <td>${x.best ? `<span class="badge ${x.best}">${t(x.best === "buy" ? (x.buy_world ? "Dünyadan al" : "Al") : "Üret")}</span> ${x.best === "buy" ? money(x.cost) : approx(x.cost)}` : `<span class="na">–</span>`}</td>
       <td>${profitCell(x.sell_profit, true)}</td></tr>`;
   const lastProfit = c => { const st = c.steps[c.steps.length - 1]; return [st.result, st.normal_result].map(x => x && x.sell_profit).filter(v => v != null); };
@@ -78,9 +81,9 @@ function renderCraft() {
         ${lastProfit(c).length ? `<span class="muted">${t("son adım üret-sat: {0}", lastProfit(c).map(v => "≈" + (v > 0 ? "+" : "") + fmt(v)).join(" / "))}</span>` : ""}${npcMark(c)}</div></summary>
       <div class="tablebox"><table class="deals">
         <thead><tr><th>${t("Adım")}</th><th class="l">${t("Sonuç ve bir denemenin malzemesi")}</th><th>${t("Bir deneme")}</th>
-          <th title="${t("Önceki kademenin en ucuz yolu + bu adımın beklenen malzemesi")}">${t("Üretim maliyeti")}</th><th>${t("Market fiyatı")}</th>
+          <th title="${t("Beklenen deneme × (önceki kademe + bu adımın malzemesi) − kalan normal itemlerin satışı")}">${t("Üretim maliyeti")}</th><th>${t("Market fiyatı")}</th>
           <th>${t("En ucuz yol")}</th><th title="${t("Üretip satarsan, kesinti sonrası")}">${t("Üret-sat kârı")}</th></tr></thead>
-        <tbody>${c.steps.map(st => tierRow(st, st.result, false) + (st.normal_result ? tierRow(st, st.normal_result, true) : "")).join("")}</tbody>
+        <tbody>${c.steps.map((st, i) => tierRow(st, st.result, false, i ? c.steps[i - 1].result : null) + (st.normal_result ? tierRow(st, st.normal_result, true) : "")).join("")}</tbody>
       </table></div></details>`).join("");
   document.querySelectorAll("#craftChains details.chain").forEach(d => d.ontoggle = () => {
     state.craftOpen = { ...(state.craftOpen || {}), [d.dataset.slot]: d.open };

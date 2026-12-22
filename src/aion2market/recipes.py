@@ -5,9 +5,10 @@ recipe_data.py, generated from aion2.app's crafting database, which takes them f
 
     python -m aion2market.recipes update      # refetch (slowly, a page a second) and rewrite recipe_data.py
 
-Equipment recipes form 4-step chains: each step consumes the previous step's Splendent (combo)
-result, so ``tries`` is the expected number of attempts for that combo (25 % combo proc per step;
-the last step also has a normal result at ~1.06 tries). Everything else (potions, food, scrolls,
+Equipment recipes form 4-step chains. An attempt consumes the previous step's Splendent item with the other
+materials and fails (~5 %, nothing), succeeds (the normal item) or, for 25 % of the successes, combos (the
+Splendent item). ``tries`` is the expected number of attempts for one combo, ``leftover`` the normal item and
+how many of them those attempts leave (the last step also has a normal result at ~1.06 tries). Everything else (potions, food, scrolls,
 manastones, intermediate materials) is a single recipe. Item keys are the market's game_item_key;
 Elyos and Asmodian items have different keys, so each race has its own chains.
 """
@@ -49,6 +50,7 @@ def _chain_of(group: list[dict]) -> dict | None:
     for n, r in enumerate(group, 1):
         mats = [tuple(m) for m in r["materials"] if not is_equipment(m[0])]
         step = {"step": n, "tries": STEP_TRIES.get(n, STEP_TRIES[4]), "materials": mats, "mastery": r["mastery"]}
+        step["leftover"] = (r["key"], r["name"], step["tries"] / LAST_NORMAL_TRIES - 1)
         if n < len(group):
             key, name, _ = inputs[n][0]               # the next step consumes this step's combo result
             step["output"] = (key, name)
@@ -121,6 +123,8 @@ def all_keys() -> set[str]:
     for chain in CHAINS:
         for step in chain["steps"]:
             keys.add(step["output"][0])
+            if "leftover" in step:
+                keys.add(step["leftover"][0])
             if "normal_output" in step:
                 keys.add(step["normal_output"][0])
             if "succession" in step:

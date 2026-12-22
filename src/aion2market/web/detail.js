@@ -22,7 +22,12 @@ async function loadRecipes(key, qs) {
 
 /* What an item is crafted from. Materials are buttons: a click opens that material's drawer, so the tree can be
    walked down, and hovering shows its item card. Chain tiers rest on expected attempts, hence "≈"; their `cost`
-   is one attempt without the previous tier's item (used once per finished item), so it isn't the sum of the rows. */
+   is one attempt, the previous tier's item included. */
+function leftoverText(l) {
+  if (!l) return "";
+  return l.income ? t("Kombo tutana kadar kalan ≈{0} normal item satışından gelen {1} düşüldü.", PF.format(l.qty), fmt(l.income))
+    : t("Kombo tutana kadar ≈{0} normal item de kalır; ilanı az olduğundan geliri sayılmadı.", PF.format(l.qty));
+}
 function recipeHtml(recipes) {
   if (!recipes.length) return "";
   return `<h3>${t("Tarif")}</h3>` + recipes.map(r => {
@@ -51,7 +56,7 @@ function recipeHtml(recipes) {
         ${chain ? total(t("Üretim maliyeti"), approx(r.unit_cost)) : r.qty > 1 ? total(t("Adet maliyeti"), money(r.unit_cost)) : ""}
         ${total(t("Market fiyatı"), `<span class="gold">${money(r.market_price)}</span>`)}
       </div>
-      ${chain ? `<div class="hint rnote">${t("Bir deneme, önceki kademe dışındaki malzemelerdir; önceki kademe üretim maliyetine bir kez eklenir.")}</div>` : ""}
+      ${chain ? `<div class="hint rnote">${t("Her denemede bu malzemelerin hepsi harcanır, önceki kademe de dahil.")}${r.combo ? " " + leftoverText(r.leftover) : ""}</div>` : ""}
     </div>`;
   }).join("") + `<div class="hint" style="margin-top:6px">${t("Bir malzemeye tıklayınca onun fiyatı ve tarifi açılır.")}</div>`;
 }
