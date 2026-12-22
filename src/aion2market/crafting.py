@@ -8,6 +8,9 @@ A material costs the cheapest of: buying it, converting something bought (Odyle 
 Odyle of a higher grade broken down 1:3 per grade, see conversions), or crafting it
 from its own recipe. Bound shop materials come from an NPC; their price isn't known, so they count as
 0 and the result is marked.
+
+Transfer crafting (succession) can't fail, but binds the item to the character: it can be the cheapest way to get
+a piece to wear, never one to sell, so sell_profit rests on the combo route and the upgrade tiers have none.
 """
 from __future__ import annotations
 
@@ -84,7 +87,7 @@ def _leftover(leftover: tuple[str, str, float], attempt: float | None, prices: d
 
 def _tier(output: tuple[str, str], tries: float, material_cost: float | None, prev_best: dict | None,
           prices: dict[str, dict], fee_pct: float, alt_craft: float | None = None,
-          leftover: tuple[str, str, float] | None = None) -> dict:
+          leftover: tuple[str, str, float] | None = None, bound: bool = False) -> dict:
     key, name = output
     market = prices.get(key, {}).get("price")
     sell = prices.get(key, {}).get("sell", market)          # what selling it can count on (dashboard.sell_price)
@@ -110,9 +113,12 @@ def _tier(output: tuple[str, str], tries: float, material_cost: float | None, pr
         "market_price": market, "listings": prices.get(key, {}).get("count"),
         "craft_cost": None if craft is None else round(craft),          # from the best previous tier, on average
         "best": how, "cost": None if cost is None else round(cost), "exact_cost": cost,
-        # crafting it (via the best route) and selling it, after the market fee
+        "bound": bound,                                     # every way to craft it binds it
+        "sell_cost": None if proc_craft is None or bound else round(proc_craft),
+        # crafting it (the way that leaves it tradable) and selling it, after the market fee
         "sell_price": sell,
-        "sell_profit": None if craft is None or sell is None else round(sell * (1 - fee_pct / 100) - craft),
+        "sell_profit": None if proc_craft is None or sell is None or bound
+        else round(sell * (1 - fee_pct / 100) - proc_craft),
     }
 
 
@@ -148,7 +154,8 @@ def _plan_chain(chain: dict, prices: dict[str, dict], fee_pct: float, lang: str)
                 if s_cost is not None and normal_cost is not None:
                     alt = normal_cost + s_cost
                     npc = npc or s_npc
-        tier = _tier(step["output"], step["tries"], attempt, prev, prices, fee_pct, alt, step.get("leftover"))
+        tier = _tier(step["output"], step["tries"], attempt, prev, prices, fee_pct, alt, step.get("leftover"),
+                     bool(step.get("upgrade")))
         entry["result"] = tier
         steps.append(entry)
         known[step["output"][0]] = tier
@@ -203,7 +210,7 @@ def recipes_of(key: str, prices: dict[str, dict], fee_pct: float = 12.0, race: s
         out.append({"profession": chain["profession"], "category": chain["slot"],
                     "mastery": chain["steps"][i]["mastery"], "race": chain["race"], "qty": 1,
                     "combo": not normal and not chain["steps"][i].get("upgrade"), "tries": tier["tries"],
-                    "leftover": tier["leftover"], "materials": materials,
+                    "leftover": tier["leftover"], "bound": tier["bound"], "materials": materials,
                     "cost": tier["attempt_cost"], "unit_cost": tier["proc_craft_cost"],
                     "market_price": tier["market_price"],
                     "npc": steps[i]["npc"] or npc_before})
@@ -214,7 +221,7 @@ def recipes_of(key: str, prices: dict[str, dict], fee_pct: float = 12.0, race: s
             base = steps[i]["normal_result"]
             out.append({"profession": chain["profession"], "category": chain["slot"],
                         "mastery": chain["steps"][i]["mastery"], "race": chain["race"], "qty": 1,
-                        "combo": False, "tries": 1.0, "succession": True,
+                        "combo": False, "tries": 1.0, "succession": True, "bound": True,
                         "materials": [{"item_key": base["item_key"], "name": base["name"], "qty": 1,
                                        "price": base["exact_cost"], "via": "market" if base["best"] == "buy" else "craft",
                                        "has_recipe": True}] + _material_lines(s_lines),

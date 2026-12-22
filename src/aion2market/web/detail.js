@@ -56,7 +56,7 @@ function recipeHtml(recipes) {
         ${chain ? total(t("Üretim maliyeti"), approx(r.unit_cost)) : r.qty > 1 ? total(t("Adet maliyeti"), money(r.unit_cost)) : ""}
         ${total(t("Market fiyatı"), `<span class="gold">${money(r.market_price)}</span>`)}
       </div>
-      ${chain ? `<div class="hint rnote">${t("Her denemede bu malzemelerin hepsi harcanır, önceki kademe de dahil.")}${r.combo ? " " + leftoverText(r.leftover) : ""}</div>` : ""}
+      ${chain ? `<div class="hint rnote">${t("Her denemede bu malzemelerin hepsi harcanır, önceki kademe de dahil.")}${r.combo ? " " + leftoverText(r.leftover) : ""}${r.bound ? " " + t("Transfer ile yapılan item karaktere bağlanır, satılamaz.") : ""}</div>` : ""}
     </div>`;
   }).join("") + `<div class="hint" style="margin-top:6px">${t("Bir malzemeye tıklayınca onun fiyatı ve tarifi açılır.")}</div>`;
 }

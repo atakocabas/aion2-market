@@ -49,7 +49,9 @@ const EN = {
   "Market fiyatı": "Market price", "Vergi sonrası kâr": "Profit after tax", "Toplam": "Total", "Birim": "Unit",
   "Sonuç ve bir denemenin malzemesi": "Result and one attempt's materials", "Bir deneme": "One attempt",
   "Beklenen deneme × (önceki kademe + bu adımın malzemesi) − kalan normal itemlerin satışı": "Expected attempts × (previous tier + this step's materials) − selling the leftover normal items",
-  "normaller −{0}": "normals −{0}",
+  "normaller −{0}": "normals −{0}", "satılamaz": "can't be sold", "komboyla ≈{0}": "by combo ≈{0}",
+  "Transfer ile yapılan item karaktere bağlanır, satılamaz.": "Transfer crafting binds the item to your character, so it can't be sold.",
+  "Transfer ile yapılan item karaktere bağlanır, satılamaz. Kâr, kombo yolunun maliyetiyle hesaplanır.": "Transfer crafting binds the item to your character, so it can't be sold. Profit uses the combo route's cost.",
   "En ucuz yol": "Cheapest route", "Üretip satarsan, kesinti sonrası": "If you craft and sell, after the fee",
   "Üret-sat kârı": "Craft-and-sell profit",
   "Tek adımlı tarifler": "Single-step recipes", "Ekipman zincirleri": "Equipment chains",
@@ -60,7 +62,7 @@ const EN = {
   "NPC'den alınır, fiyatı bilinmiyor": "Bought from an NPC; price unknown",
   "NPC'den alınan malzemeler (Bound) fiyatı bilinmediği için maliyete katılmadı": "NPC materials (Bound) are left out of the cost because their price is unknown",
   "Bu meslekte tek adımlı tarif yok.": "No single-step recipes in this profession.",
-  "son adım üret-sat: {0}": "last step craft-and-sell: {0}",
+  "son satılabilir adım üret-sat: {0}": "last step craft-and-sell: {0}",
   // page sections
   "Envanter değeri": "Inventory value", "Satılmaya değer": "Worth selling", "Envanter zamanı": "Inventory updated",
   "oyun sırasında canlı güncellenir": "updated live while you play", "Satış günü": "Best day to sell",
@@ -176,8 +178,8 @@ const EN = {
   // crafting
   "Her kademe için en ucuz yol: marketten <b>al</b> ya da bir önceki kademenin en ucuz yolundan <b>üret</b>.":
     "The cheapest way to each tier: <b>buy</b> it on the market or <b>craft</b> it from the previous tier's cheapest route.",
-  "Üretim maliyeti = bir deneme × beklenen deneme sayısı − kalan normal itemlerin satışı. Her deneme, önceki kademenin Splendent itemini de harcar; %25 kombo (Splendent), ~%5 fail, gerisi normal item verir (4. adımın normal sonucu ~1,06 denemede). Malzeme en ucuz yoldan hesaplanır: marketten, Odyle'dan ya da üst kademesinden dönüştürerek (mor) veya kendi tarifinden üreterek (yeşil). NPC'den alınan (Bound) malzemelerin fiyatı bilinmediğinden maliyete katılmaz (+NPC). Kâr, market kesintisi ({0}) düşüldükten sonra. Tarifler aion2.app'in crafting veritabanından (NCSOFT verisi), kombo oranları topluluğun tablosundan; şansa bağlı olduğundan gerçek maliyet sapabilir. Fiyatlar şu anki market listesi.":
-    "Crafting cost = one attempt × expected attempts − selling the leftover normal items. Every attempt also uses up the previous tier's Splendent item; 25% combo (Splendent), ~5% fail, the rest give the normal item (step 4's normal result takes ~1.06 attempts). Each material takes its cheapest route: the market, converting from Odyle or its higher grade (purple) or crafting it from its own recipe (green). NPC (Bound) materials are left out of the cost because their price is unknown (+NPC). Profit is after the market fee ({0}). Recipes come from aion2.app's crafting database (NCSOFT data), combo rates from the community sheet; since it's luck-based the real cost can differ. Prices are the current market listing.",
+  "Üretim maliyeti = bir deneme × beklenen deneme sayısı − kalan normal itemlerin satışı. Her deneme, önceki kademenin Splendent itemini de harcar; %25 kombo (Splendent), ~%5 fail, gerisi normal item verir (4. adımın normal sonucu ~1,06 denemede). Malzeme en ucuz yoldan hesaplanır: marketten, Odyle'dan ya da üst kademesinden dönüştürerek (mor) veya kendi tarifinden üreterek (yeşil). NPC'den alınan (Bound) malzemelerin fiyatı bilinmediğinden maliyete katılmaz (+NPC). Kâr, market kesintisi ({0}) düşüldükten sonra. Transfer (garantili yükseltme) itemi karaktere bağlar; en ucuz yol olarak sayılır ama satış kârına katılmaz. Tarifler aion2.app'in crafting veritabanından (NCSOFT verisi), kombo oranları topluluğun tablosundan; şansa bağlı olduğundan gerçek maliyet sapabilir. Fiyatlar şu anki market listesi.":
+    "Crafting cost = one attempt × expected attempts − selling the leftover normal items. Every attempt also uses up the previous tier's Splendent item; 25% combo (Splendent), ~5% fail, the rest give the normal item (step 4's normal result takes ~1.06 attempts). Each material takes its cheapest route: the market, converting from Odyle or its higher grade (purple) or crafting it from its own recipe (green). NPC (Bound) materials are left out of the cost because their price is unknown (+NPC). Profit is after the market fee ({0}). A transfer (guaranteed upgrade) binds the item to your character; it counts as a cheapest route but never as sale profit. Recipes come from aion2.app's crafting database (NCSOFT data), combo rates from the community sheet; since it's luck-based the real cost can differ. Prices are the current market listing.",
   "markette yok": "not on market", "{0} · {1}. adım": "{0} · step {1}",
   "Şu an üretip satınca kâr eden kademe yok.": "No tier is profitable to craft and sell right now.",
   " (fiyat yok)": " (no price)", "Odyle'dan dönüştürmek daha ucuz": "Cheaper to morph from Odyle",

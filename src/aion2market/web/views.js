@@ -39,7 +39,7 @@ function renderCraft() {
     `<span class="save">${t("≈ işaretli üretim maliyeti ve kârı beklenen deneme sayısına göre hesaplanır; şansa bağlı olduğu için gerçek sonuç sapabilir.")}</span>` +
     help(craftIntro, "Nasıl hesaplanıyor?", t("Üretim maliyeti = bir deneme × beklenen deneme sayısı − kalan normal itemlerin satışı. Her deneme, önceki kademenin Splendent itemini de harcar; %25 kombo (Splendent), ~%5 fail, gerisi normal item verir (4. adımın normal sonucu ~1,06 denemede). " +
       "Malzeme en ucuz yoldan hesaplanır: marketten, Odyle'dan ya da üst kademesinden dönüştürerek (mor) veya kendi tarifinden üreterek (yeşil). " +
-      "NPC'den alınan (Bound) malzemelerin fiyatı bilinmediğinden maliyete katılmaz (+NPC). Kâr, market kesintisi ({0}) düşüldükten sonra. " +
+      "NPC'den alınan (Bound) malzemelerin fiyatı bilinmediğinden maliyete katılmaz (+NPC). Kâr, market kesintisi ({0}) düşüldükten sonra. Transfer (garantili yükseltme) itemi karaktere bağlar; en ucuz yol olarak sayılır ama satış kârına katılmaz. " +
       "Tarifler aion2.app'in crafting veritabanından (NCSOFT verisi), kombo oranları topluluğun tablosundan; şansa bağlı olduğundan gerçek maliyet sapabilir. Fiyatlar şu anki market listesi.",
       pctRaw(fee)) + (worldOn() ? " " + t("Malzeme ya da hazır kademe dünya marketinde daha ucuzsa oradan alınmış sayılır (🌐, mavi). Satış fiyatı sunucu marketinin; dünya fiyatı altında 🌐 ile yazar.") : worldHelp()));
   const named = x => `<div class="item"${tipAttr(x.item_key)}>${iconHtml(x.icon)}<div class="txt"><span class="nm ${gradeCls(x)}">${esc(x.name)}</span>` +
@@ -74,11 +74,12 @@ function renderCraft() {
       <td>${money(x.attempt_cost)}<span class="save">× ${t("{0} deneme", PF.format(x.tries))}${normal ? t(" (normal sonuç)") : ""}</span></td>
       <td${x.leftover ? ` title="${leftoverText(x.leftover)}"` : ""}>${approx(x.craft_cost)}${x.leftover && x.leftover.income && !x.by_succession ? `<span class="save">${t("normaller −{0}", fmt(x.leftover.income))}</span>` : ""}</td><td class="price">${craftPrice(x)}</td>
       <td>${x.best ? `<span class="badge ${x.best}">${t(x.best === "buy" ? (x.buy_world ? "Dünyadan al" : "Al") : "Üret")}</span> ${x.best === "buy" ? money(x.cost) : approx(x.cost)}` : `<span class="na">–</span>`}</td>
-      <td>${profitCell(x.sell_profit, true)}</td></tr>`;
-  const lastProfit = c => { const st = c.steps[c.steps.length - 1]; return [st.result, st.normal_result].map(x => x && x.sell_profit).filter(v => v != null); };
+      <td>${x.bound ? `<span class="na" title="${t("Transfer ile yapılan item karaktere bağlanır, satılamaz.")}">${t("satılamaz")}</span>` : profitCell(x.sell_profit, true)}${
+        x.by_succession && x.sell_profit != null ? `<span class="save" title="${t("Transfer ile yapılan item karaktere bağlanır, satılamaz. Kâr, kombo yolunun maliyetiyle hesaplanır.")}">${t("komboyla ≈{0}", fmt(x.sell_cost))}</span>` : ""}</td></tr>`;
+  const lastProfit = c => { const st = c.steps.filter(s => !s.result.bound).pop(); return !st ? [] : [st.result, st.normal_result].map(x => x && x.sell_profit).filter(v => v != null); };
   document.getElementById("craftChains").innerHTML = craftData.chains.filter(inProf).map(c => `<details class="chain"${(state.craftOpen || {})[c.slot] ? " open" : ""} data-slot="${esc(c.slot)}">
       <summary><div class="ch"><h2>${esc(c.slot)}</h2><span class="muted">${esc(c.profession)}</span><span class="route">${t("En ucuz yol: {0}", esc(c.route))}</span>
-        ${lastProfit(c).length ? `<span class="muted">${t("son adım üret-sat: {0}", lastProfit(c).map(v => "≈" + (v > 0 ? "+" : "") + fmt(v)).join(" / "))}</span>` : ""}${npcMark(c)}</div></summary>
+        ${lastProfit(c).length ? `<span class="muted">${t("son satılabilir adım üret-sat: {0}", lastProfit(c).map(v => "≈" + (v > 0 ? "+" : "") + fmt(v)).join(" / "))}</span>` : ""}${npcMark(c)}</div></summary>
       <div class="tablebox"><table class="deals">
         <thead><tr><th>${t("Adım")}</th><th class="l">${t("Sonuç ve bir denemenin malzemesi")}</th><th>${t("Bir deneme")}</th>
           <th title="${t("Beklenen deneme × (önceki kademe + bu adımın malzemesi) − kalan normal itemlerin satışı")}">${t("Üretim maliyeti")}</th><th>${t("Market fiyatı")}</th>

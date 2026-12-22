@@ -45,10 +45,18 @@ def test_buying_a_cheap_tier_cuts_the_route_and_profit_counts_the_fee():
     # step 4: the normal item plus succession materials (15 units) beats waiting for the 25 % proc
     assert s4["best"] == "craft" and s4["by_succession"]
     assert s4["craft_cost"] == round(1500 * 1.056636 + 150) < round(1500 * 4.226543)
-    assert s4["sell_profit"] == round(1_000_000 * 0.88 - s4["craft_cost"])
+    # that transfer binds the item, so what is sold has to come from the proc
+    assert s4["sell_cost"] == round(1500 * 4.226543) and not s4["bound"]
+    assert s4["sell_profit"] == round(1_000_000 * 0.88 - 1500 * 4.226543)
     assert g["route"] == "Artisan's Splendent Orichalcum Guard al, 4-8. adımları üret"
     normal = g["steps"][3]["normal_result"]
     assert normal["craft_cost"] == round(1500 * 1.056636) and normal["leftover"] is None
+
+
+def test_upgrade_tiers_are_bound_and_never_count_as_a_sale():
+    upgrade = GUARD["steps"][4]["output"][0]
+    r = _guard(_prices(**{upgrade: 9e9}))["steps"][4]["result"]
+    assert r["bound"] and r["craft_cost"] and r["sell_profit"] is None and r["sell_cost"] is None
 
 
 def _step2(normal_price, count):
@@ -181,6 +189,7 @@ def test_recipes_of_the_normal_last_tier():
     assert r["cost"] == 1500 and r["unit_cost"] == round(1500 * 1.056636)
     combo, by_succession = crafting.recipes_of("115030021", prices)
     assert combo["combo"] and combo["unit_cost"] == round(1500 * 4.226543)
+    assert by_succession["bound"] and not combo["bound"]
     assert by_succession["succession"] and by_succession["tries"] == 1.0
     assert by_succession["unit_cost"] == round(1500 * 1.056636 + 150)
     del prices["610530001"]                                                  # a material without a price

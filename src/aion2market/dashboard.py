@@ -914,7 +914,8 @@ def crafting_view(store: Store, server_id: int | None = None, lang: str = "tr") 
                 decorate(t)
                 if t["sell_profit"] and t["sell_profit"] > 0:
                     best_sales.append({"slot": chain["slot"], "step": step["step"], **t, "npc": chain["npc"],
-                                       "profit_pct": round(t["sell_profit"] / t["craft_cost"] * 100, 1)})
+                                       "craft_cost": t["sell_cost"],
+                                       "profit_pct": round(t["sell_profit"] / t["sell_cost"] * 100, 1)})
             for m in step["materials"]:
                 decorate(m)
     for r in recipes:
