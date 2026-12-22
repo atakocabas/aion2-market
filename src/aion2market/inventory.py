@@ -24,6 +24,7 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
+from .bound import UNTRADABLE
 from .protocol import FrameError, parse_stream
 from .reassembly import Data, Gap, StreamReassembler
 from .store import Store
@@ -115,9 +116,10 @@ def parse_inventory(payload: bytes, known_keys: set[int]) -> dict[str, int]:
 
 
 def known_keys(store: Store) -> set[int]:
+    """Items to keep: everything the market knows, and the untradable materials crafts use."""
     rows = store.db.execute("SELECT item_key FROM item_info WHERE found = 1 UNION SELECT item_key FROM exchange_names "
                             "UNION SELECT item_key FROM price_snapshots")
-    return {int(k) for (k,) in rows if str(k).isdigit()}
+    return {int(k) for (k,) in rows if str(k).isdigit()} | {int(k) for k in UNTRADABLE}
 
 
 class GameConnection:
@@ -212,7 +214,7 @@ class GameTracker:
         return []
 
     def _known(self) -> set[int]:
-        if self._keys is None or len(self._keys) < 100:
+        if self._keys is None or len(self._keys) < 100 + len(UNTRADABLE):
             self._keys = known_keys(self.store)
         return self._keys
 

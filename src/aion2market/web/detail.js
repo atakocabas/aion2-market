@@ -14,9 +14,9 @@ async function loadRecipes(key, qs) {
   try {
     const r = await fetch(`/api/recipe/${key}${qs}`, { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);
-    return (await r.json()).recipes || [];
+    return await r.json();
   } catch {
-    return [];
+    return { recipes: [] };
   }
 }
 
@@ -28,9 +28,35 @@ function leftoverText(l) {
   return l.income ? t("Kombo tutana kadar kalan ≈{0} normal item satışından gelen {1} düşüldü.", PF.format(l.qty), fmt(l.income))
     : t("Kombo tutana kadar ≈{0} normal item de kalır; ilanı az olduğundan geliri sayılmadı.", PF.format(l.qty));
 }
-function recipeHtml(recipes) {
+let craftCount = 1;                      // how many crafts the drawer counts materials for
+const MAX_CRAFTS = 999;
+
+/* Owned / needed under a material's name, like the game's crafting page. Bag and warehouse, bound pieces included. */
+function haveHtml(m) {
+  if (m.owned == null) return "";
+  const need = m.qty * craftCount, missing = Math.max(0, need - m.owned);
+  return `<span class="have ${missing ? "miss" : "ok"}">${missing ? "✗" : "✓"} ${fmt(m.owned)} / ${fmt(need)}${
+    missing ? ` · ${t("{0} eksik", fmt(missing))}` : ""}</span>`;
+}
+/* How many can be crafted now, and what buying (or crafting) the missing materials costs. */
+function needHtml(r, total) {
+  if (!r.materials.length || r.materials.some(m => m.owned == null)) return "";
+  const can = Math.min(...r.materials.map(m => Math.floor(m.owned / m.qty)));
+  const missing = r.materials.map(m => ({ ...m, n: m.qty * craftCount - m.owned })).filter(m => m.n > 0);
+  const priced = missing.filter(m => m.price != null && m.via !== "npc"), left = missing.length - priced.length;
+  return total(t("Elindekiyle üretilebilir"), fmt(can)) + total(t("Eksikleri tamamlama"),
+    !missing.length ? `<span class="allset">${t("eksik yok")}</span>`
+      : (priced.length ? approx(priced.reduce((s, m) => s + m.n * m.price, 0)) : money(null)) +
+        (left ? `<span class="save">${t("{0} malzemenin fiyatı bilinmiyor, katılmadı", left)}</span>` : ""));
+}
+function recipeHtml({ recipes = [], inventory_ts: seen }) {
   if (!recipes.length) return "";
-  return `<h3>${t("Tarif")}</h3>` + recipes.map(r => {
+  return `<div class="rtitle"><h3>${t("Tarif")}</h3>${seen == null ? "" : `<div class="stepper">
+      <button type="button" class="btn" data-step="-1" aria-label="${t("Azalt")}"${craftCount <= 1 ? " disabled" : ""}>−</button>
+      <input id="craftCount" type="text" inputmode="numeric" aria-label="${t("Üretim adedi")}" title="${t("Üretim adedi")}" value="${craftCount}">
+      <button type="button" class="btn" data-step="1" aria-label="${t("Artır")}"${craftCount >= MAX_CRAFTS ? " disabled" : ""}>+</button></div>`}</div>
+    <div class="hint rseen">${seen == null ? t("Elindeki sayıların görünmesi için uygulama açıkken oyuna bir kez gir.")
+      : t("Elindekiler: çanta + depo, bağlı (Bound) olanlar dahil · {0}", ago(seen))}</div>` + recipes.map(r => {
     const chain = r.tries != null;
     const head = [r.profession, r.category].filter(Boolean).map(esc);
     if (r.mastery != null) head.push(t("Mastery {0}", r.mastery));
@@ -46,7 +72,7 @@ function recipeHtml(recipes) {
         return `<button type="button" class="rmat" data-mat="${esc(m.item_key)}"${tipAttr(m.item_key)} data-tip-name="${esc(m.name)}" data-tip-note="${esc(why)}">
           ${iconHtml(m.icon)}
           <span class="rn"><span class="${gradeCls(m)}">${m.qty}× ${esc(m.name)}</span>${mark ? `<span class="via ${cls}">${mark.trim()}</span>` : ""}${
-            m.has_recipe ? `<span class="has">${t("tarifi var")}</span>` : ""}</span>
+            m.has_recipe ? `<span class="has">${t("tarifi var")}</span>` : ""}${haveHtml(m)}</span>
           <span class="rp">${priced ? fmt(m.price) : `<span class="na">–</span>`}</span>
           <span class="rp sum">${priced ? fmt(m.qty * m.price) : `<span class="na">–</span>`}</span>
         </button>`;
@@ -55,14 +81,17 @@ function recipeHtml(recipes) {
         ${total(t(chain ? "Bir deneme" : "Malzeme maliyeti"), money(r.cost) + npcMark(r))}
         ${chain ? total(t("Üretim maliyeti"), approx(r.unit_cost)) : r.qty > 1 ? total(t("Adet maliyeti"), money(r.unit_cost)) : ""}
         ${total(t("Market fiyatı"), `<span class="gold">${money(r.market_price)}</span>`)}
+        ${needHtml(r, total)}
       </div>
       ${chain ? `<div class="hint rnote">${t("Her denemede bu malzemelerin hepsi harcanır, önceki kademe de dahil.")}${r.combo ? " " + leftoverText(r.leftover) : ""}${r.bound ? " " + t("Transfer ile yapılan item karaktere bağlanır, satılamaz.") : ""}</div>` : ""}
     </div>`;
   }).join("") + `<div class="hint" style="margin-top:6px">${t("Bir malzemeye tıklayınca onun fiyatı ve tarifi açılır.")}</div>`;
 }
 
+const RECIPE_KEYS = "[data-mat], [data-step]";       // the recipe's buttons, for keeping keyboard focus
 let drawerFrom = null;                   // the page the drawer was opened from; decides where the recipe sits
 async function openItem(key, quiet) {
+  if (selected !== key) craftCount = 1;
   selected = key;
   if (!quiet) drawerFrom = state.view;
   const row = data.items.find(r => r.item_key === key);
@@ -73,8 +102,8 @@ async function openItem(key, quiet) {
   const focused = drawer.contains(document.activeElement) ? document.activeElement : null;
   if (quiet && focused && focused.tagName === "INPUT") return;
   // The quiet refresh rewrites the drawer: put keyboard focus back on the same material afterwards.
-  const focusMat = quiet && focused && focused.dataset.mat ? [...drawer.querySelectorAll("[data-mat]")].indexOf(focused) : -1;
-  const recipe = recipeHtml(recipes), recipeFirst = drawerFrom === "craft";
+  const focusMat = quiet && focused && focused.matches(RECIPE_KEYS) ? [...drawer.querySelectorAll(RECIPE_KEYS)].indexOf(focused) : -1;
+  const recipe = `<div id="recipeBox">${recipeHtml(recipes)}</div>`, recipeFirst = drawerFrom === "craft";
   const statBox = (k, x) => x ? `<div class="stat"><div class="k">${k}</div><div class="v">${chg(x.change, x.partial, x.ts)}</div><div class="s">${fmt(x.price)} · ${fmtTime(x.ts)}</div></div>` : "";
   const since30 = Date.now() / 1000 - 30 * 86400;
   // Outliers (bogus listings far from the 30-day median) stay out of the chart and the low/high.
@@ -150,8 +179,27 @@ async function openItem(key, quiet) {
       ${lst.rows.map(r => `<tr><td class="l">${r[0]}</td><td>${fmt(r[1])}</td><td class="price">${fmt(r[2])}</td></tr>`).join("")}</table>`
       : `<div class="hint">${t("Bu item oyunda henüz aranmadı. Aradığında ilanlar burada görünür.")}</div>`}
   `;
+  // Changing the count rewrites only the recipe, so a half-typed name or target price stays.
+  const setCount = (n, focus) => {
+    craftCount = Math.min(MAX_CRAFTS, Math.max(1, Math.floor(n) || 1));
+    recipeBox.innerHTML = recipeHtml(recipes);
+    const el = recipeBox.querySelector(focus);
+    (el && !el.disabled ? el : recipeBox.querySelector("#craftCount")).focus({ preventScroll: true });
+  };
+  const recipeBox = document.getElementById("recipeBox");
+  recipeBox.onclick = e => {
+    const b = e.target.closest("[data-step]");
+    if (b) setCount(craftCount + +b.dataset.step, `[data-step="${b.dataset.step}"]`);
+  };
+  recipeBox.onkeydown = e => { if (e.key === "Enter" && e.target.id === "craftCount") setCount(+e.target.value, "#craftCount"); };
+  recipeBox.oninput = e => {
+    if (e.target.id !== "craftCount" || !(+e.target.value >= 1)) return;      // empty while typing
+    setCount(+e.target.value, "#craftCount");
+    const el = recipeBox.querySelector("#craftCount");
+    el.setSelectionRange(el.value.length, el.value.length);
+  };
   drawChart(document.getElementById("chart"), shownHistory, shownRanges);
-  if (focusMat >= 0) drawer.querySelectorAll("[data-mat]")[focusMat]?.focus({ preventScroll: true });
+  if (focusMat >= 0) drawer.querySelectorAll(RECIPE_KEYS)[focusMat]?.focus({ preventScroll: true });
   document.getElementById("dx").onclick = closeDrawer;
   document.getElementById("nmsave").onclick = () => {
     const v = document.getElementById("nm").value.trim();

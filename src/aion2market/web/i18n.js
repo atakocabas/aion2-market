@@ -270,6 +270,13 @@ const EN = {
   "Hedef kaydedildi": "Target saved", "Listeden gizlendi": "Hidden from list", "Listede tekrar gösteriliyor": "Shown in list again",
   "Grafik için en az iki kayıt gerekli.": "At least two records are needed for a chart.", " · aralık {0}–{1}": " · range {0}–{1}",
   // recipe in the drawer
+  "{0} eksik": "{0} missing", "Elindekiyle üretilebilir": "Craftable with what you have",
+  "Eksikleri tamamlama": "Completing what's missing", "eksik yok": "nothing missing",
+  "{0} malzemenin fiyatı bilinmiyor, katılmadı": "{0} materials without a known price left out",
+  "Azalt": "Decrease", "Artır": "Increase", "Üretim adedi": "Number of crafts",
+  "Elindeki sayıların görünmesi için uygulama açıkken oyuna bir kez gir.":
+    "To see what you own, log in to the game once while the app is running.",
+  "Elindekiler: çanta + depo, bağlı (Bound) olanlar dahil · {0}": "Owned: bag + warehouse, bound items included · {0}",
   "Tarif": "Recipe", "tarifi var": "has a recipe", "Kombo": "Combo", "Kombo (Splendent) sonucu": "Combo (Splendent) result",
   "≈ {0} deneme": "≈ {0} attempts", "Adet maliyeti": "Cost per unit",
   "Bir malzemeye tıklayınca onun fiyatı ve tarifi açılır.": "Click a material to open its price and recipe.",

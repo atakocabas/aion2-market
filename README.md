@@ -235,6 +235,8 @@ Sınırlar: kuşanılmış ekipman aynı mesajlarda gelir ama sayılmaz. Servis 
 - **Üret-sat kârı:** satılabilir şekilde (4. adımın Splendent'ı için komboyla) üretip markette satınca kesinti sonrası kalan. Sayfanın başında en kârlı kademeler listelenir.
 - Tarif itemleri her zaman aion2.exchange sorgusuna eklenir, fiyatları güncel kalır. Şansa bağlı olduğu için gerçek maliyet sapabilir.
 
+- **Eksik malzemeler:** bir iteme tıklayınca açılan tarifte her malzeme için elindeki / gereken sayı, eksik adet, elindekiyle kaç tane üretilebileceği ve eksikleri tamamlamanın tutarı yazar. Sağ üstteki sayaçla üretim adedini değiştirebilirsin. Sayılar çanta + depo toplamıdır ve bağlı (Bound) malzemeleri de içerir; bunların kaydedilmesi için uygulama açıkken oyuna bir kez girmek gerekir. NPC'den alınan ya da fiyatı bilinmeyen malzemeler tutara katılmaz.
+
 ### Item adları ve ikonlar
 
 Market yanıtlarında item adı yok; adlar NCSOFT'un herkese açık resmi item verisinden alınır:

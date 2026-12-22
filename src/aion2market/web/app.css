@@ -294,7 +294,15 @@ h3 { font: 400 17px/1.2 var(--display); color: var(--text); margin: 24px 0 8px; 
 .mini tr:hover { background: none; }
 /* recipe in the drawer: a small ledger, materials are buttons that open their own drawer */
 .recipe { background: var(--bg2); border: 1px solid var(--line2); border-radius: 10px; padding: 10px 6px 8px; margin-bottom: 8px; }
-aside .top + h3 { margin-top: 18px; }
+.rtitle { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.stepper { display: flex; gap: 4px; margin-bottom: 6px; }
+.stepper .btn { min-width: 34px; padding: 5px 0; }
+.stepper input { width: 52px; text-align: center; font: inherit; font-variant-numeric: tabular-nums; color: var(--text);
+  background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.rseen { margin-bottom: 8px; }
+.have { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.have.ok, .rtot .allset { color: var(--down); }
+.have.miss { color: var(--up); }
 .rhead { color: var(--muted); font-size: 12.5px; padding: 0 6px 8px; }
 .rhead .badge { margin-left: 4px; }
 .rcols, .rmat { display: grid; grid-template-columns: 28px minmax(0, 1fr) 84px 92px; gap: 0 10px; align-items: center; }
