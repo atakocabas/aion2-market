@@ -184,21 +184,28 @@ GitHub'da `v*` etiketi gönderilince [release.yml](.github/workflows/release.yml
 
 ### Fırsatlar sayfası
 
-Arayüzde üstteki **Fırsatlar** sekmesi, şu an alınması mantıklı görünen itemleri listeler. Bir item şu durumda listeye girer:
+Arayüzde üstteki **Fırsatlar** sekmesi, şu an alıp satmaya değer görünen itemleri listeler. Hesap [pricing.py](src/aion2market/pricing.py) içinde:
 
-- şu anki fiyatı kendi 7 günlük ortalamasının en az %10 altında,
-- son listelemede ya da 7 günde en az %5 düşmüş,
-- en az 2 ilanı ve 3 günlük geçmişi var, fiyatı uydurma bir uç değer değil.
+- **Satış hedefi ve satılma ihtimali:** ilan 3 gün durur. Son 7 ve son 2 günde fiyatın bir seviyede ya da üstünde geçirdiği sürenin payı, o seviyeden 3 günde satılma ihtimalini verir (%5 + 0,4 × pay). Ortalama eline en çok geçen seviye hedef olur.
+- **Beklenen kâr:** satılırsa hedef fiyat − kesinti − alış; satılmazsa bugünkü fiyattan çıkış ve yeniden ilan ücreti. İkisinin ihtimalle ağırlıklı ortalaması.
+- **Listeye giriş:** beklenen getiri en az %10, en az 5 ilan, 3 günlük geçmiş; fiyat uydurma bir uç değer değil. Ayrıca dönüştürüp satınca vergi sonrası en az %10 bırakan malzemeler.
+
+Kuralların geçmişte tutup tutmadığını kayıtlı fiyatlarla ölçmek için (veritabanını değiştirmez):
+
+```bash
+.venv\Scripts\python scripts\backtest.py --start 2026-12-05 --end 2026-12-19 --step 3
+```
+
+22 Aralık 2026 ölçümü: 5–19 Aralık'ta harcanan Kinah başına +%24, 2–8 Kasım'da +%23 (önceki "ortalamanın %10 altı" kuralı aynı dönemlerde zarardaydı). Önerilerin yaklaşık yarısı zarar eder, kazancı azınlıktaki büyük farklar getirir; o yüzden para birkaç iteme bölünmeli. Ölçüm yaklaşıktır: fiyatları bilir, gerçekten alıcı çıkıp çıkmadığını bilmez.
 
 Ek olarak:
 
-- **Al-sat kârı:** şimdi alıp 7 gün ortalamasından satarsan, market kesintisinden sonra adet başına kalan (7 gün ort. × (1 − kesinti) − fiyat). Kesinti, oyunun yüklediği market kurallarından okunur (şu an %10 + %2 = %12); sıralama "Al-sat kârına göre" de yapılabilir.
 - **Haftalık düzen:** son 30 günde her günün fiyatı, haftanın ortalamasına göre (piyasa geneli; detay panelinde item'ın kendisi için). Şu an en ucuz Çarşamba, en pahalı Perşembe.
 - **Odyle dönüştürme farkı:** Odyle aynı seviyedeki cevher/mücevher/kütüğe 1:1 dönüşür. Tablo, üretim için Odyle almanın ne kadar ucuz olduğunu ve Odyle alıp dönüştürüp satmanın vergi sonrası kârını gösterir. Dönüştürmenin kendi maliyeti hesaba katılmaz. Eşleşmeler topluluğun crafting tablosundan.
 - **Favori fırsatı bildirimi:** hedef fiyatı olmayan favoriler, fiyat 30 günlük medyanın %20 altına inince bildirim gönderir.
 - Oyunun "satışlarım" ve "kazançlarım" yanıtları `responses` tablosuna kaydedilir (ileride kendi ilanlarının ucuzla geçilip geçilmediğini göstermek için).
 
-Puan = indirim % × 30 günlük aralığın dibine yakınlık (1,0–1,5) × ilan sayısı (0,5–1,0). 7 gün ortalaması 30 günlük medyanın belirgin altında kalan itemler "düşüşü sürüyor" diye işaretlenir ve puanları 0,6 ile çarpılır; dibi henüz gelmemiş olabilirler. Her satırda gerekçeler ve uyarılar yazar; satıra tıklayınca detay paneli açılır. Arama, kategori, en az ilan sayısı ve gizleme kuralları bu sayfada da geçerli. Eşikler `dashboard.py` içindeki `DEAL_*` sabitlerinde. Öneriler sadece geçmiş fiyatlara dayanır.
+Puan = beklenen getiri % (en çok 100) × ilan sayısı (0,5–1,0). Her satırda gerekçeler ve uyarılar yazar; satıra tıklayınca detay paneli açılır. Arama, kategori, en az ilan sayısı ve gizleme kuralları bu sayfada da geçerli. Eşikler `dashboard.py` içindeki `DEAL_*` sabitlerinde. Öneriler sadece geçmiş fiyatlara dayanır.
 
 ### Envanterim sayfası (ne satılmalı)
 
@@ -207,7 +214,7 @@ Servis, oyunun kendi bağlantısının sunucudan gelen tarafını da pasif olara
 **Envanterim** sekmesi, markette ilanı olan her item için şunları gösterir: adet, şu anki fiyat, 7 gün ortalaması, ortalamaya göre fark, son listeleme ve 7 gün değişimi, kesinti sonrası toplam değer ve öneri:
 
 - **Sat:** fiyat 7 gün ortalamasının en az %10 üstünde ya da 7 günde en az %15 yükselmiş. Önerilen ilan fiyatı en ucuz ilanın 1 altı.
-- **Bekle:** fiyat 7 gün ortalamasının en az %10 altında.
+- **Bekle:** önerilen daha yüksek fiyattan listelemek, satılmama ihtimaline rağmen ortalama en az %5 fazla bırakıyor ya da fiyat 7 gün ortalamasının en az %10 altında. En ucuz ilan hatalı görünecek kadar düşükse onun altına inmek önerilmez.
 - **Kontrol et:** en ucuz ilan uydurma görünüyor; 7 gün ortalamasından satmak önerilir.
 
 Varsayılan sıralama 7 günde en çok yükselenden; son listeleme, 7 gün ortalamasının üstünde olma ve toplam değere göre de sıralanabilir. Sağ üstteki kartta haftanın en pahalı günü (satmak için) yazar.
@@ -248,7 +255,7 @@ Fiyatlar marketin sunucu koduna (`game_server_id`, ör. 12306) göre ayrı tutul
 - **Almak:** iki markette de alıcı vergi ödemez, sadece fiyat karşılaştırılır ("dünya %18 ucuz" / "sunucu %5 ucuz").
 - **Satmak:** her marketin en ucuz ilanı, o marketin kesintisi düşülerek karşılaştırılır ("dünyada sat +1.200").
 - **Fiyat değişimleri, Fırsatlar, Favoriler:** "Dünya marketi" sütunu ve nereden almanın ucuz olduğu.
-- **Fırsatlar:** "Sunucu ↔ dünya marketi farkı" tablosu: birinden alıp diğerinde satınca vergi sonrası kâr bırakan itemler.
+- **Fırsatlar:** "Sunucu ↔ dünya marketi farkı" tablosu: birinden alıp diğerinde satınca vergi sonrası kâr bırakan itemler. Satış, en ucuz ilan ile 7 gün ortalamasının düşüğünden sayılır; satılan markette en az 2 ilan ve en fazla 2 günlük fiyat gerekir.
 - **Envanterim, Satışlarım:** her item için hangi markette satmanın eline daha çok bıraktığı; envanter kartında toplam fark.
 - **Üretim:** malzeme ya da hazır kademe dünya marketinde daha ucuzsa oradan alınmış sayılır (🌐, mavi).
 - **Detay paneli:** dünya fiyatı ve iki marketteki net satış.

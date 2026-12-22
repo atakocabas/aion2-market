@@ -106,6 +106,9 @@ async function openItem(key, quiet) {
     ${row && row.suspect ? `<div class="hint"><span class="warn">⚠</span> ${row.suspect === "high"
       ? t("Son 30 günün fiyatlarının çok üstünde (7 gün ort. {0}); büyük ihtimalle tek bir uydurma ilan, değişim hesaplanmadı.", fmt(row.typical))
       : t("Son 30 günün fiyatlarının çok altında (7 gün ort. {0}); fırsat da olabilir, hatalı ilan da.", fmt(row.typical))}</div>` : ""}
+    ${row && row.plan && row.plan.wait_gain_pct > 0 ? `<div class="hint">${t("Satış hedefi: <b>{0}</b> · 3 günde satılma ihtimali ~{1}", fmt(row.plan.sell_at), pctRaw(Math.round(row.plan.chance * 100)))}</div>` : ""}
+    ${d.sold ? `<div class="hint" title="${t("Oyunun fiyat penceresinden, {0}", fmtTime(d.sold.ts))}">${t("Gerçek satışlar ({0} gün): ortalama <b>{1}</b> · günde ~<b>{2}</b> adet · {3} – {4}",
+      d.sold.days, fmt(d.sold.avg), fmt(d.sold.per_day), fmt(d.sold.low), fmt(d.sold.high))} · ${ago(d.sold.ts)}</div>` : ""}
     ${row && worldOn() && row.world ? `<div class="worldbox">
       <div><span class="k">🌐 ${t("Dünya marketi")}</span> <b>${row.world.listed ? fmt(row.world.price) : t("ilan yok")}</b>
         ${row.world.listed ? `<span class="muted">${t("{0} ilan", row.world.count)} · ${ago(row.world.ts)}</span>` : ""} ${worldBuyBadge(row)}</div>

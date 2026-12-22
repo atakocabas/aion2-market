@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
 
-from . import __version__, conversions, iteminfo, updates
+from . import __version__, conversions, iteminfo, pricing, updates
 from .market import sell_fee_pct, world_fee_pct
 from .store import Store
 
@@ -215,6 +215,7 @@ def _item_rows(store: Store, now: float, server_id: int | None, series: dict) ->
     latest = max(s[-1][0] for s in series.values())
     first = min(s[0][0] for s in series.values())
     scan = last_scan(series, now) or latest
+    fee = world_fee_pct(store) if server_id == store.world_server() else sell_fee_pct(store)
 
     items = []
     for key, s in series.items():
@@ -259,18 +260,22 @@ def _item_rows(store: Store, now: float, server_id: int | None, series: dict) ->
             row[name] = {"price": base[1] if base else None, "ts": base[0] if base else None,
                          "change": _pct(current, base[1] if base else None) if current else None,
                          "partial": partial}
+        # Where to list it and how likely that sells (see pricing); never from a bogus listing.
+        row["plan"] = pricing.sell_plan(clean, price, now, fee) if row["count"] and suspect != "high" else None
         items.append(row)
     return {"items": items, "latest": latest, "latest_origin": latest_origin(store, server_id),
             "first": first, "now": now, "server_id": server_id}
 
 
 # What makes an item worth buying now; every threshold is shown to the user as a reason.
-DEAL_MIN_DISCOUNT = 0.10      # at least 10 % under its 7-day average
-DEAL_MIN_DROP = -5.0          # and fell at least 5 % since the previous listing or over 7 days
-DEAL_MIN_LISTINGS = 2         # something to actually buy
+# scripts/backtest.py replays these rules on the recorded prices; rerun it after changing one.
+DEAL_MIN_EXPECTED = 10.0      # buying now and listing at the plan's price returns >= 10 % on average, after the fee
+DEAL_MIN_LISTINGS = 5         # thinner markets lost money: nobody trades them, or one listing sets the price
 DEAL_MIN_DAYS = 3.0           # enough history for "normal" to mean something
+DEAL_MIN_DROP = -5.0          # a drop worth naming as a reason
+DEAL_SLIDE = 0.20             # the last week's average this far under the 30-day median: a slide, not a dip
 DEAL_FULL_LIQUIDITY = 10      # listings at which liquidity stops adding to the score
-DEAL_SLIDING_FACTOR = 0.6     # a week-long slide may not have bottomed yet; sudden dips rank first
+CONVERT_MIN_LISTINGS = 2      # converting needs no history, only something to buy
 DEAL_MIN_CONVERT = 0.10       # or: converting it and selling the result leaves >= 10 % of its price after the fee
 
 
@@ -284,7 +289,8 @@ TEXTS = {
         "fell_week": "7 günde %{p:.0f} düştü",
         "fell_prev": "son listelemeden beri %{p:.0f} düştü",
         "near_bottom": "30 günün en dibine yakın",
-        "flip": "7 gün ortalamasından satarsan vergi sonrası adet başı +{v}",
+        "plan": "{t} fiyatından listele: 3 günde satılma ihtimali yaklaşık %{c:.0f}, satılırsa vergi sonrası adet başı +{v}",
+        "wait": "{t} fiyatından listele: 3 günde satılma ihtimali yaklaşık %{c:.0f}; şimdi satmaktan ortalama %{p:.0f} fazla bırakır",
         "listings": "{n} ilan",
         "suspect_low": "30 günlük medyanın çok altında: fırsat da olabilir, hatalı ilan da",
         "sliding": "Bir haftadır düşüşte; dip daha aşağıda olabilir",
@@ -313,7 +319,8 @@ TEXTS = {
         "fell_week": "fell {p:.0f}% in 7 days",
         "fell_prev": "fell {p:.0f}% since the last listing",
         "near_bottom": "near its 30-day bottom",
-        "flip": "selling at the 7-day average nets +{v} each after tax",
+        "plan": "list at {t}: about {c:.0f}% chance to sell within 3 days, netting +{v} each after tax if it does",
+        "wait": "list at {t}: about {c:.0f}% chance to sell within 3 days; brings {p:.0f}% more than selling now on average",
         "listings": "{n} listings",
         "suspect_low": "far under the 30-day median: could be a bargain or a mistyped listing",
         "sliding": "Falling for a week; the bottom may be lower",
@@ -396,11 +403,14 @@ def pattern_summary(pattern: list[float | None], lang: str = "tr") -> dict | Non
 
 
 def sell_price(r: dict | None) -> float | None:
-    """What one unit sells for now: the cheapest listing, or its 7-day average when that listing is a bogus
-    far-above-normal one; None when nobody lists it (no current price to undercut)."""
+    """What to count on for one unit of something made or bought to resell: the cheapest listing, but never more
+    than its 7-day average (a lone high listing is a wish, not a price); None when nobody lists it."""
     if not r or not r["count"]:
         return None
-    return r.get("typical") if r.get("suspect") == "high" else r["price"]
+    typical = r.get("typical")
+    if r.get("suspect") == "high":
+        return typical
+    return min(r["price"], typical) if typical else r["price"]
 
 
 def cheapest_source(key: str, by_key: dict[str, dict]) -> tuple[dict, int, float] | None:
@@ -461,47 +471,46 @@ def conversion_table(rows: list[dict], fee_pct: float) -> list[dict]:
 def deals(rows: list[dict], fee_pct: float = 12.0, lang: str = "tr") -> list[dict]:
     """Items worth buying now, best first. Two kinds, an item can be both:
 
-    dip: cheap compared with its own recent history (the rules above);
-      score = discount % x closeness to the 30-day bottom (1.0-1.5) x liquidity (0.5-1.0),
-      x DEAL_SLIDING_FACTOR when the price has been sliding all week
+    dip: listed at its plan's price (see pricing.sell_plan) it returns at least DEAL_MIN_EXPECTED on average,
+      counting the chance that it doesn't sell
     convert: a crafting material that, converted (see conversions) and sold at today's prices, leaves at least
-      DEAL_MIN_CONVERT after the fee; a sure exit, so it scores like a dip at the bottom:
-      share under the conversion value % x 1.5 x liquidity (0.5-1.0)"""
+      DEAL_MIN_CONVERT after the fee
+
+    score = expected return % (capped at 100, beyond that it's mostly mistyped listings) x liquidity (0.5-1.0)"""
     by_key = {r["item_key"]: r for r in rows}
     out = []
     for r in rows:
-        typical, price = r.get("typical"), r["price"]
-        if not r["count"] or r["count"] < DEAL_MIN_LISTINGS or r.get("suspect") == "high":
+        typical, price, plan = r.get("typical"), r["price"], r.get("plan")
+        if not r["count"] or r["count"] < CONVERT_MIN_LISTINGS or r.get("suspect") == "high":
             continue
         conv = best_output(r["item_key"], by_key, fee_pct)
         conv_profit = conv[2] - price if conv else None
         convert = conv_profit is not None and conv_profit >= price * DEAL_MIN_CONVERT
-        dip = bool(typical) and r.get("history_days", 0) >= DEAL_MIN_DAYS
-        if dip:
-            discount = (typical - price) / typical
-            drops = [c for c in (r["prev"]["change"], r["week"]["change"]) if c is not None]
-            dip = discount >= DEAL_MIN_DISCOUNT and bool(drops) and min(drops) <= DEAL_MIN_DROP
+        dip = bool(plan and typical and r["count"] >= DEAL_MIN_LISTINGS and r.get("history_days", 0) >= DEAL_MIN_DAYS
+                   and plan["expected_pct"] >= DEAL_MIN_EXPECTED)
         if not dip and not convert:
             continue
         low, high = r.get("low30"), r.get("high30")
         position = 0.0 if not low or high is None or high <= low else max(0.0, min(1.0, (price - low) / (high - low)))
         liquidity = min(1.0, r["count"] / DEAL_FULL_LIQUIDITY)
-        # The whole last week already well under the month's median: a slide, not a dip.
-        sliding = bool(typical and r.get("median30") and typical < r["median30"] * (1 - DEAL_MIN_DISCOUNT * 2))
+        sliding = bool(typical and r.get("median30") and typical < r["median30"] * (1 - DEAL_SLIDE))
         score, reasons = 0.0, []
         note: list[dict] = []
-        if dip:
-            saving = typical - price
-            score = discount * 100 * (1.5 - 0.5 * position) * (0.5 + 0.5 * liquidity)
-            score *= DEAL_SLIDING_FACTOR if sliding else 1.0
-            reasons.append(text(lang, "under_avg", p=discount * 100))
+        discount = (typical - price) / typical if typical else 0.0
+        saving = typical - price if typical else 0.0
+        if dip and plan:
+            score = min(100.0, plan["expected_pct"]) * (0.5 + 0.5 * liquidity)
+            if discount > 0:
+                reasons.append(text(lang, "under_avg", p=discount * 100))
+            reasons.append(text(lang, "plan", t=fmt_int(plan["sell_at"], lang), c=plan["chance"] * 100,
+                                v=fmt_int(plan["profit"], lang)))
         convert_info = None
         if conv and conv_profit is not None and convert:
             out_row, y, net = conv
             if not dip:     # compared with what the conversion lists for, before the fee, like the dip's average
                 worth = y * (sell_price(out_row) or 0)
                 discount, saving = (worth - price) / worth, worth - price
-            score = max(score, conv_profit / net * 100 * 1.5 * (0.5 + 0.5 * liquidity))
+            score = max(score, min(100.0, conv_profit / price * 100) * (0.5 + 0.5 * liquidity))
             reasons.append(text(lang, "convert", n=y, name=_label(out_row), v=fmt_int(conv_profit, lang)))
             note.append({"text": text(lang, "note_convert", n=y, name=_label(out_row))})
             convert_info = {"item_key": out_row["item_key"], "name": _label(out_row), "yield": y,
@@ -512,11 +521,8 @@ def deals(rows: list[dict], fee_pct: float = 12.0, lang: str = "tr") -> list[dic
             reasons.append(text(lang, "fell_prev", p=-r["prev"]["change"]))
         if position <= 0.15:
             reasons.append(text(lang, "near_bottom"))
-        # Flip: buy now, sell later at the usual price, after the market's fee; or convert and sell.
-        flip = typical * (1 - fee_pct / 100) - price if typical else None
-        if flip is not None and flip > 0:
-            reasons.append(text(lang, "flip", v=fmt_int(flip, lang)))
-        profits = [p for p in (flip, conv_profit) if p is not None]
+        # What to count on per unit: the plan's average result, or converting and selling now.
+        profits = [p for p in (plan["expected"] if dip and plan else None, conv_profit if convert else None) if p is not None]
         net_profit = max(profits)
         reasons.append(text(lang, "listings", n=r["count"]))
         warnings = []
@@ -544,40 +550,59 @@ def deals(rows: list[dict], fee_pct: float = 12.0, lang: str = "tr") -> list[dic
                                   "kinds": [k for k, on in (("dip", dip), ("convert", convert)) if on],
                                   "convert": convert_info,
                                   "profit_via": "convert" if convert_info and net_profit == conv_profit else "flip",
+                                  "plan": plan if dip else None,
                                   "net_profit": round(net_profit),
                                   "profit_pct": round(net_profit / price * 100, 1)}})
     return sorted(out, key=lambda r: -r["deal"]["score"])
 
 
-CROSS_MIN_LISTINGS = 1      # something to buy on the cheap side
+CROSS_MIN_SELL_LISTINGS = 2   # a market with a single listing has no price to sell at
+CROSS_MAX_AGE = 2 * DAY       # older prices on either side say nothing about now
+FULL_CONFIDENCE = 5           # listings on the selling side at which a profit counts fully when ranking
 
 
-def cross_market(rows: list[dict], fee_pct: float, world_fee_pct: float, limit: int = 60) -> list[dict]:
+def confidence(listings: int | None) -> float:
+    """How far a profit is trusted when ranking, from the number of listings where the item would be sold."""
+    return min(1.0, (listings or 0) / FULL_CONFIDENCE)
+
+
+def cross_market(rows: list[dict], fee_pct: float, world_fee_pct: float, limit: int = 60,
+                 now: float | None = None) -> list[dict]:
     """Items that pay to buy on one market and sell on the other right now, after the selling market's tax.
 
-    Bogus far-above-normal listings are never used on either side."""
+    The selling side counts at sell_price() and needs CROSS_MIN_SELL_LISTINGS; bogus far-above-normal listings are
+    never used on either side. Most Kinah per unit first, thin selling markets ranked down (see confidence)."""
+    now = now or time.time()
     out = []
     for r in rows:
         w = r.get("world")
         if (not w or not r["count"] or not w["count"] or r.get("suspect") == "high" or w.get("suspect") == "high"
-                or min(r["count"], w["count"]) < CROSS_MIN_LISTINGS):
+                or now - min(r["ts"], w["ts"]) > CROSS_MAX_AGE):
             continue
         a, b = r["price"], w["price"]
-        to_world = b * (1 - world_fee_pct / 100) - a          # buy on the server market, sell on the World Market
-        to_server = a * (1 - fee_pct / 100) - b               # buy on the World Market, sell here
-        direction, profit, cost = ("to_world", to_world, a) if to_world >= to_server else ("to_server", to_server, b)
+        sell_here, sell_there = sell_price(r) or 0.0, sell_price(w) or 0.0
+        options = []
+        if w["count"] >= CROSS_MIN_SELL_LISTINGS:       # buy on the server market, sell on the World Market
+            options.append((sell_there * (1 - world_fee_pct / 100) - a, "to_world", a, sell_there, w["count"]))
+        if r["count"] >= CROSS_MIN_SELL_LISTINGS:       # buy on the World Market, sell here
+            options.append((sell_here * (1 - fee_pct / 100) - b, "to_server", b, sell_here, r["count"]))
+        if not options:
+            continue
+        profit, direction, cost, sell_at, listings = max(options)
         if profit <= 0:
             continue
         out.append({k: r[k] for k in ("item_key", "name", "official_name", "icon", "grade_name", "category",
                                       "watched", "price", "count", "typical")}
-                   | {"world": w, "direction": direction, "profit": round(profit),
+                   | {"world": w, "direction": direction, "profit": round(profit), "sell_at": round(sell_at),
+                      "ts": min(r["ts"], w["ts"]), "rank": profit * confidence(listings),
                       "profit_pct": round(profit / cost * 100, 1)})
-    return sorted(out, key=lambda x: -x["profit_pct"])[:limit]
+    return sorted(out, key=lambda x: -x["rank"])[:limit]
 
 
 SELL_PREMIUM = 0.10     # "sell": at least 10 % above the item's 7-day average ...
 SELL_RISE = 15.0        # ... or up at least 15 % over 7 days
 HOLD_DISCOUNT = 0.10    # "wait": at least 10 % under that average
+WAIT_GAIN = 5.0         # ... or listing at the plan's higher price brings at least 5 % more than selling now
 
 
 # Crafting materials: sell a spike and buy back later only when it clears the tax by this share of the buy-back cost.
@@ -666,11 +691,18 @@ def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr",
             continue
         typical, price = r.get("typical"), r["price"]
         bogus = r.get("suspect") == "high"          # a lone silly listing is not a price you can sell at
-        sell_price = typical if bogus and typical else price
+        plan = r.get("plan")
+        # Nor is a far-too-cheap one a price to undercut: list at the plan's price instead.
+        mistyped = r.get("suspect") == "low"
+        ask = typical if bogus and typical else plan["sell_at"] if mistyped and plan else price
         premium = (price - typical) / typical if typical and not bogus else None
         week = r["week"]["change"]
+        wait = bool(plan and plan["wait_gain_pct"] >= WAIT_GAIN and (premium is None or premium < 0))
         if bogus:
             signal, why = "check", text(lang, "check")
+        elif plan and wait:
+            signal, ask = "hold", plan["sell_at"]
+            why = text(lang, "wait", t=fmt_int(ask, lang), c=plan["chance"] * 100, p=plan["wait_gain_pct"])
         elif (premium is not None and premium >= SELL_PREMIUM) or (week is not None and week >= SELL_RISE):
             signal = "sell"
             why = text(lang, "over_avg", p=premium * 100) if premium is not None and premium >= SELL_PREMIUM \
@@ -689,9 +721,9 @@ def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr",
         items.append({**r, "owned": count, "premium": None if premium is None else round(premium * 100, 1),
                       "signal": signal, "why": why, "world_value_net": world_value, "rebuy": advice,
                       "sell_where": w["sell"] if w else "server",
-                      # undercut the cheapest listing by one, unless that listing is bogus
-                      "suggest_price": max(1, round(sell_price) - (0 if bogus else 1)),
-                      "value_net": round(count * sell_price * (1 - fee / 100))})
+                      # undercut the cheapest listing by one, unless waiting pays or that listing is bogus
+                      "suggest_price": max(1, round(ask) - (1 if ask == price else 0)),
+                      "value_net": round(count * (typical if bogus and typical else price) * (1 - fee / 100))})
     return {"ts": ts, "place": place, "bag_ts": bag_ts, "warehouse_ts": wh_ts,
             "fee_pct": fee, "world_fee_pct": world_fee_pct(store), "world_server": store.world_server(),
             # extra Kinah from selling each item where it nets more (World Market vs. here)
@@ -777,7 +809,7 @@ def my_sales_view(store: Store, server_id: int | None = None, lang: str = "tr") 
                          "gap_pct": round((unit - lowest) / lowest * 100, 1) if lowest else None,
                          # undercut the cheapest listing by one, unless that listing is bogus
                          "suggest_price": max(1, round(lowest) - 1)
-                         if status == "undercut" and lowest is not None and suspect != "high" else None})
+                         if status == "undercut" and lowest is not None and suspect is None else None})
     order = {"undercut": 0, "lowest": 1, "unknown": 2}
     listings.sort(key=lambda x: (order[x["status"]], -(x["gap_pct"] if x["gap_pct"] is not None else -math.inf)))
     total = sum(x["sale_price"] for x in listings)
@@ -821,8 +853,11 @@ def _craft_prices(store: Store, server_id: int | None) -> tuple[dict, dict[str, 
     """(item rows, prices crafting is costed at, the race whose equipment this market shows)."""
     from .crafting import detect_race
     rows = item_rows(store, server_id=server_id)
-    # Only items on the market now, and never a bogus far-above-normal listing as "the price".
-    prices = {r["item_key"]: {"price": r["price"], "count": r["count"]} for r in rows["items"]
+    # Only items on the market now, and never a bogus far-above-normal listing as "the price". A far-too-cheap one
+    # can't supply a recipe's dozens of units, so those cost their 7-day average. "sell" is what to count on when
+    # selling the result.
+    prices = {r["item_key"]: {"price": r["typical"] if r.get("suspect") == "low" and r.get("typical") else r["price"],
+                              "count": r["count"], "sell": sell_price(r)} for r in rows["items"]
               if r["count"] and r.get("suspect") != "high"}
     # A material can also be bought on the World Market (buyers pay no tax on either market).
     for r in rows["items"]:
@@ -843,6 +878,15 @@ def recipe_view(store: Store, key: str, server_id: int | None = None) -> dict:
             m["icon"] = info.get(m["item_key"], {}).get("icon")
             m["grade_name"] = info.get(m["item_key"], {}).get("grade_name")
     return {"item_key": key, "recipes": recipes}
+
+
+THIN_LISTINGS = 3       # fewer than this and the price of a crafted item is one or two sellers' guess
+
+
+def craft_rank(sale: dict) -> tuple[bool, float]:
+    """Sort key for craft-and-sell: most Kinah first, but items hardly anyone sells after all others."""
+    listings = sale.get("listings") or 0
+    return listings < THIN_LISTINGS, -sale["sell_profit"] * confidence(listings)
 
 
 def crafting_view(store: Store, server_id: int | None = None, lang: str = "tr") -> dict:
@@ -881,7 +925,8 @@ def crafting_view(store: Store, server_id: int | None = None, lang: str = "tr") 
                                "market_price": r["market_price"], "sell_profit": r["profit"]})
     return {"chains": chains, "recipes": recipes, "race": race, "fee_pct": fee, "server_id": rows["server_id"],
             "world_server": rows.get("world_server"), "world_fee_pct": rows.get("world_fee_pct"),
-            "latest": rows["latest"], "best_sales": sorted(best_sales, key=lambda t: -t["sell_profit"])}
+            "latest": rows["latest"],
+            "best_sales": sorted(best_sales, key=craft_rank)}
 
 
 def item_detail(store: Store, key: str, server_id: int | None = None, lang: str = "tr") -> dict:
@@ -902,7 +947,29 @@ def item_detail(store: Store, key: str, server_id: int | None = None, lang: str 
         "ranges": [list(r) for r in store.ranges(key, server_id, time.time() - 31 * DAY)] if server_id else [],
         "listings": {"ts": ts or None, "rows": [[q, s, u] for q, s, u in listings[:20]], "total": len(listings)},
         "watch": {"target": state[0]} if state else None,
+        "sold": sold_stats(store, key, server_id),
     }
+
+
+def sold_stats(store: Store, key: str, server_id: int | None) -> dict | None:
+    """The game's own 28-day sales figures for an item (average, lowest and highest sold price, units sold per day),
+    from the newest time its price window was open in game; None if never."""
+    path = f"/trade/v1.0/prices/{key}"
+    if server_id is not None and server_id == store.world_server():
+        path += f"?game_server_id={server_id}"
+    elif server_id != store.home_server():
+        return None                     # stored without a server id: only ever the own server's
+    ts, body = _latest_body(store, path)
+    try:
+        sold = int(body["game_item_quantity"])
+        avg, low, high = (float(body[f"{k}_unit_price"]) for k in ("average", "min", "max"))
+        start, end = _epoch(body["total_from"]), _epoch(body["total_to"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if sold <= 0 or not start or not end or end <= start:
+        return None
+    return {"ts": ts, "avg": avg, "low": low, "high": high, "sold": sold,
+            "days": round((end - start) / DAY), "per_day": round(sold / ((end - start) / DAY), 1)}
 
 
 EXCLUDE_KEY = "ui.exclude"
@@ -1005,7 +1072,7 @@ class Handler(BaseHTTPRequestHandler):
                                    "conversions": conversion_table(rows["items"], fee),
                                    "cross": cross_market(rows["items"], fee, rows["world_fee_pct"]),
                                    "weekdays": pattern_summary(weekday_pattern(series, rows["now"]), lang),
-                                   "rules": {"min_discount": DEAL_MIN_DISCOUNT * 100, "min_drop": -DEAL_MIN_DROP,
+                                   "rules": {"min_expected": DEAL_MIN_EXPECTED,
                                              "min_listings": DEAL_MIN_LISTINGS, "min_days": DEAL_MIN_DAYS,
                                              "min_convert": DEAL_MIN_CONVERT * 100}})
             if path == "/api/settings":
