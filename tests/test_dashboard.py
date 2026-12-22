@@ -457,13 +457,14 @@ def test_recipe_endpoint(server):
         (200, 200, 500.0, True, False, None)
     assert r["materials"][0] == {"item_key": ore, "name": ingot["materials"][0][1], "qty": ingot["materials"][0][2],
                                  "price": 100.0, "via": "market", "icon": "ore.png", "grade_name": "Rare",
-                                 "has_recipe": False}
+                                 "has_recipe": False, "owned": None}
     # a chain tier: the tier before it (bought here) leads the materials
     step2 = json.loads(_req(port, "GET", f"/api/recipe/{guard['steps'][1]['output'][0]}")[1])["recipes"]
     assert len(step2) == 1 and step2[0]["combo"] and step2[0]["race"] == "Asmodians"
     assert (step2[0]["materials"][0]["item_key"], step2[0]["materials"][0]["price"], step2[0]["materials"][0]["via"]) \
         == (guard["steps"][0]["output"][0], 7.0, "market")
-    assert json.loads(_req(port, "GET", "/api/recipe/1")[1]) == {"item_key": "1", "recipes": []}
+    assert json.loads(_req(port, "GET", "/api/recipe/1")[1]) == \
+        {"item_key": "1", "recipes": [], "inventory_ts": None}
     assert _req(port, "GET", "/api/recipe/x1")[0] == 404
 
 

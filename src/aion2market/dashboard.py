@@ -23,6 +23,7 @@ from importlib import resources
 from pathlib import Path
 
 from . import __version__, conversions, iteminfo, pricing, updates
+from .bound import UNTRADABLE, merge
 from .market import sell_fee_pct, world_fee_pct
 from .store import Store
 
@@ -660,6 +661,16 @@ def inventory_place(value: str) -> str:
     return value if value in INVENTORY_PLACES else "bag"
 
 
+def owned_total(store: Store) -> tuple[float | None, dict[str, int]]:
+    """(when it last changed, item key -> count) over the bag and the warehouse together."""
+    bag_ts, bag = store.latest_inventory()
+    wh_ts, warehouse = store.latest_warehouse()
+    owned = dict(bag)
+    for key, count in warehouse.items():
+        owned[key] = owned.get(key, 0) + count
+    return max((t for t in (bag_ts, wh_ts) if t is not None), default=None), owned
+
+
 def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr", place: str = "bag",
                    now: float | None = None) -> dict:
     """The latest bag, warehouse or both (summed per item) priced at this server's current market,
@@ -672,10 +683,8 @@ def inventory_view(store: Store, server_id: int | None = None, lang: str = "tr",
     elif place == "warehouse":
         ts, owned = wh_ts, warehouse
     else:
-        ts = max((t for t in (bag_ts, wh_ts) if t is not None), default=None)
-        owned = dict(bag)
-        for key, count in warehouse.items():
-            owned[key] = owned.get(key, 0) + count
+        ts, owned = owned_total(store)
+    owned = {k: n for k, n in owned.items() if k not in UNTRADABLE}      # this page is about selling
     sid = server_id or default_server(store)
     series = load_series(store, sid)
     rows = {r["item_key"]: r for r in item_rows(store, now=now, server_id=sid, series=series)["items"]}
@@ -869,16 +878,20 @@ def _craft_prices(store: Store, server_id: int | None) -> tuple[dict, dict[str, 
 
 
 def recipe_view(store: Store, key: str, server_id: int | None = None) -> dict:
-    """How one item is crafted, at this server's prices (the same ones crafting_view uses)."""
+    """How one item is crafted, at this server's prices (the same ones crafting_view uses), and how much of
+    each material the character has (``owned``; None when no inventory was ever recorded)."""
     from .crafting import recipes_of
     _, prices, race = _craft_prices(store, server_id)
     info = store.item_info()
     recipes = recipes_of(key, prices, sell_fee_pct(store), race)
+    inventory_ts, items = owned_total(store)
+    owned = merge(items)
     for r in recipes:
         for m in r["materials"]:
             m["icon"] = info.get(m["item_key"], {}).get("icon")
             m["grade_name"] = info.get(m["item_key"], {}).get("grade_name")
-    return {"item_key": key, "recipes": recipes}
+            m["owned"] = None if inventory_ts is None else owned.get(m["item_key"], 0)
+    return {"item_key": key, "recipes": recipes, "inventory_ts": inventory_ts}
 
 
 THIN_LISTINGS = 3       # fewer than this and the price of a crafted item is one or two sellers' guess
