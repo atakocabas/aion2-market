@@ -72,15 +72,15 @@ function renderDeals() {
   renderConversions(dealsData.conversions || []);
   renderCross(dealsData.cross || []);
   const intro = document.getElementById("dealsIntro");
-  intro.innerHTML = t("Şu an normal fiyatının altında olan itemler: <b>{0}</b> öneri", rows.length) +
+  intro.innerHTML = t("Şu an alıp satmaya değer görünen itemler: <b>{0}</b> öneri", rows.length) +
     (rows.length !== dealsData.items.length ? t(" (filtrelerle {0} tanesi gizli)", dealsData.items.length - rows.length) : "") + "." +
     help(intro, "Nasıl seçiliyor?",
-      t("Şu an <b>kendi 7 günlük ortalama fiyatının en az {0} altında</b> olan ve <b>son listelemede ya da 7 günde en az {1} düşen</b> itemler. " +
-        "En az {2} ilanı ve {3} günlük geçmişi olmalı; uydurma uç fiyatlar sayılmaz. " +
-        "Ayrıca <b>dönüştürüp satınca</b> (Odyle → aynı kademedeki malzeme 1:1, her malzeme → bir alt kademesi 1:3) vergi sonrası fiyatının en az {4} kadar kâr bırakan malzemeler de listelenir; geçmişe bakılmaz. " +
-        "Sıralama: indirim × 30 günün dibine yakınlık × ilan sayısı; bir haftadır düşüşte olanlar ani düşüşlerin arkasına alınır.",
-        pctRaw(rules.min_discount ?? 10), pctRaw(rules.min_drop ?? 5), rules.min_listings ?? 2, rules.min_days ?? 3,
-        pctRaw(rules.min_convert ?? 10)));
+      t("Her item için son 7 ve 2 günün fiyatlarından <b>en kazançlı satış hedefi</b> ve o fiyattan <b>3 günde satılma ihtimali</b> bulunur. " +
+        "Beklenen kâr, satılırsa kalan kâr ile satılmazsa bugünkü fiyattan çıkmanın zararının ihtimalle ağırlıklı ortalamasıdır; kesinti dahildir. " +
+        "Beklenen getirisi en az {0}, ilanı en az {1}, geçmişi en az {2} gün olan itemler listelenir; uydurma uç fiyatlar sayılmaz. " +
+        "Ayrıca <b>dönüştürüp satınca</b> (Odyle → aynı kademedeki malzeme 1:1, her malzeme → bir alt kademesi 1:3) vergi sonrası en az {3} kâr bırakan malzemeler de listelenir. " +
+        "Sıralama: beklenen getiri × ilan sayısı. Tek tek öneriler zarar edebilir; paranı birkaç iteme böl.",
+        pctRaw(rules.min_expected ?? 10), rules.min_listings ?? 5, rules.min_days ?? 3, pctRaw(rules.min_convert ?? 10)));
   document.getElementById("dealRows").innerHTML = rows.map((r, i) => {
     const d = r.deal;
     const name = r.name ? `<span class="nm ${gradeCls(r)}"${tipAttr(r.item_key)}>${esc(r.name)}</span>`
@@ -98,7 +98,8 @@ function renderDeals() {
       <td class="price">${fmt(r.price)}</td>
       ${worldOn() ? worldCell(r) : ""}
       <td class="muted">${fmt(r.typical)}</td>
-      <td><span class="disc">${pct(d.discount)}</span><span class="save">${t("adet başı {0} ucuz", fmt(d.saving))}</span></td>
+      <td>${d.saving > 0 ? `<span class="disc">${pct(d.discount)}</span><span class="save">${t("adet başı {0} ucuz", fmt(d.saving))}</span>` : `<span class="na">–</span>`}</td>
+      <td class="price">${d.plan ? `${fmt(d.plan.sell_at)}<span class="save">${t("şans ~{0}", pctRaw(Math.round(d.plan.chance * 100)))}</span>` : `<span class="na">–</span>`}</td>
       <td title="${profitFormula(r)}"><span class="profit ${d.net_profit > 0 ? "pos" : "neg"}">${d.net_profit > 0 ? "+" : ""}${fmt(d.net_profit)}</span>
         <span class="save">${t("{0} getiri", pct(d.profit_pct))}</span></td>
       <td title="${t("30 günlük aralık (uç değerler hariç) {0} – {1}", fmt(r.low30), fmt(r.high30))}">
@@ -126,12 +127,12 @@ function renderWeek(w) {
   }).join("") + `<div class="cap">${t("Son 30 gün: en ucuz gün <b>{0}</b>, en pahalı gün <b>{1}</b>.", w.cheapest, w.dearest)}</div>`;
 }
 
-/* The deals table's profit cell tooltip: flip at the 7-day average, or convert and sell. */
+/* The deals table's profit cell tooltip: list at the plan's price, or convert and sell. */
 function profitFormula(r) {
   const keep = pctRaw(100 - (dealsData.fee_pct ?? 12)), c = r.deal.convert;
   return r.deal.profit_via === "convert" && c
     ? `${c.yield} × ${fmt(c.sell_price)} (${c.name}) × ${keep} − ${fmt(r.price)}`
-    : `${fmt(r.typical)} × ${keep} − ${fmt(r.price)}`;
+    : t("Satılırsa: {0} × {1} − {2} = +{3}. Satılmama ihtimali düşülünce ortalama +{4}.", fmt(r.deal.plan.sell_at), keep, fmt(r.price), fmt(r.deal.plan.profit), fmt(r.deal.plan.expected));
 }
 
 function renderConversions(list) {
@@ -163,7 +164,8 @@ function renderCross(list) {
   intro.innerHTML = t("Bir marketten alıp diğerinde satınca, satılan marketin kesintisinden sonra kâr bırakan itemler: <b>{0}</b>.", rows.length) +
     help(intro, "Nasıl hesaplanıyor?",
       t("Sunucudan alıp dünyada satmak: dünya fiyatı × {0} − sunucu fiyatı. Dünyadan alıp sunucuda satmak: sunucu fiyatı × {1} − dünya fiyatı. " +
-        "İki tarafta da en ucuz ilan kullanılır; uydurma uç ilanlar sayılmaz. İlanlar her an değişebilir, almadan önce oyunda kontrol et.",
+        "Alırken en ucuz ilan, satarken en ucuz ilan ile 7 gün ortalamasının düşüğü kullanılır; satılacak markette en az 2 ilan olmalı ve fiyatlar en fazla 2 günlük olmalı. " +
+        "Sıralama adet başı kâra göre; satılacak markette ilanı az olanlar geriye alınır. Almadan önce oyunda kontrol et.",
         pctRaw(100 - worldFee()), pctRaw(100 - serverFee())));
   const cell = r => `<div class="item"${tipAttr(r.item_key)}>${iconHtml(r.icon)}<div class="txt"><span class="nm ${gradeCls(r)}">${esc(r.name || t("Adsız"))}</span><span class="sub">${esc(r.category || "")}</span></div></div>`;
   document.getElementById("crossRows").innerHTML = rows.length ? rows.map(r => {
@@ -174,7 +176,7 @@ function renderCross(list) {
       <td class="price">${fmt(r.price)}<span class="save">${t("{0} ilan", r.count)}</span></td>
       <td class="price">${fmt(r.world.price)}<span class="save">${t("{0} ilan", r.world.count)}</span></td>
       <td class="l"><span class="wb ${toWorld ? "server" : "world"}">${t(toWorld ? "sunucudan al → dünyada sat" : "dünyadan al → sunucuda sat")}</span></td>
-      <td><span class="profit pos">+${fmt(r.profit)}</span><span class="save">${pct(r.profit_pct)}</span></td>
+      <td title="${t("{0} fiyatından satılırsa", fmt(r.sell_at))}"><span class="profit pos">+${fmt(r.profit)}</span><span class="save">${pct(r.profit_pct)} · ${ago(r.ts)}</span></td>
     </tr>`;
   }).join("") : `<tr><td colspan="6" class="empty">${t("Şu an iki market arasında vergi sonrası kâr bırakan fark yok.")}</td></tr>`;
 }
@@ -215,7 +217,7 @@ function renderInventory() {
       <td>${chg(r.week.change, r.week.partial, r.week.ts)}</td>
       <td class="price">${fmt(r.value_net)}</td>
       <td class="l"><span class="badge ${r.signal}">${t(SIGNAL_LABEL[r.signal])}</span>
-        ${["sell", "check", "rebuy"].includes(r.signal) ? `<span class="muted" style="font-size:12px"> ${t("{0}'den listele", fmt(r.suggest_price))}</span>` : ""}
+        ${["sell", "check", "rebuy"].includes(r.signal) || r.suspect === "low" ? `<span class="muted" style="font-size:12px"> ${t("{0}'den listele", fmt(r.suggest_price))}</span>` : ""}
         <span class="why">${esc(r.why)}${r.signal === "rebuy" && invData.weekdays ? " · " + esc(t("en ucuz gün: {0}", invData.weekdays.cheapest)) : ""}</span></td>
     </tr>`;
   }).join("");
@@ -226,9 +228,9 @@ function renderInventory() {
   const up = invData.unpriced || [];
   const invFoot = document.getElementById("invFoot");
   invFoot.innerHTML = help(invFoot, "Öneriler nasıl hesaplanıyor?",
-    t('"Sat": fiyat 7 gün ortalamasının en az %10 üstünde ya da 7 günde en az %15 yükselmiş. "Bekle": 7 gün ortalamasının en az %10 altında. ') +
+    t('"Sat": fiyat 7 gün ortalamasının en az %10 üstünde ya da 7 günde en az %15 yükselmiş. "Bekle": daha yüksek bir fiyattan listelemek, satılmama ihtimaline rağmen ortalama en az %5 fazla bırakıyor ya da fiyat 7 gün ortalamasının en az %10 altında. ') +
     t("Odyle ve üretim malzemeleri için: \"Sat, geri al\": fiyat bir sıçrama (7 gün ortalamasının en az %10 üstünde ve 30 günlük medyanın üstünde) ve şimdi satıp en ucuz yoldan geri almak vergi sonrası geri alma maliyetinin en az %5'i kadar kâr bırakıyor. Geri alma maliyeti 7 gün ortalamalarıyla hesaplanır: itemin kendisi ya da ona dönüşen bir üst kademe veya Odyle (verdiği adede bölünerek). Diğer durumlarda \"Üretime sakla\". ") +
-    t("Önerilen fiyat, en ucuz ilanın 1 altı (en ucuz ilan uydurmaysa 7 gün ortalaması). Market kesintisi {0}. ", pctRaw(invData.fee_pct ?? 12)) +
+    t("Önerilen fiyat, en ucuz ilanın 1 altı (en ucuz ilan uydurma ya da hatalıysa normal fiyatı). Market kesintisi {0}. ", pctRaw(invData.fee_pct ?? 12)) +
     (up.length ? t("Markette şu an ilanı olmayan {0} item listede yok: {1}.", up.length,
                    up.slice(0, 6).map(u => esc(u.name || u.item_key) + " ×" + u.count +
                      (u.world_price ? " (" + t("dünyada {0}", fmt(u.world_price)) + ")" : "")).join(", ") + (up.length > 6 ? "…" : "")) : "") +

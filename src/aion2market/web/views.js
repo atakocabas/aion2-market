@@ -6,9 +6,15 @@ const approx = v => v == null ? money(v) : `≈${fmt(v)}`;
 const profitCell = (v, est) => v == null ? `<span class="na">–</span>`
   : `<span class="profit ${v > 0 ? "pos" : "neg"}">${est ? "≈" : ""}${v > 0 ? "+" : ""}${fmt(v)}</span>`;
 
+/* When a lone listing asks more than the item usually goes for, the profit is counted at the lower price; say so. */
+const soldAt = x => x.sell_price != null && x.market_price != null && x.sell_price < x.market_price
+  ? `<span class="save" title="${t("İlan fiyatı 7 gün ortalamasının üstünde; kâr ortalamadan hesaplandı")}">${t("satış {0} sayıldı", fmt(x.sell_price))}</span>` : "";
+const thinMark = x => x.listings != null && x.listings < 3
+  ? `<span class="note"><span class="warn" title="${t("Az ilan var; bu fiyattan alıcı bulmak zor olabilir")}">⚠ ${t("az ilan")}</span></span>` : "";
+
 // The market price cell on the crafting page, with the World Market's under it when it has one.
 const craftPrice = x => `${money(x.market_price)}${worldOn() && x.world_price != null
-  ? `<span class="save" title="${t("Dünya marketindeki en ucuz birim fiyat")}">🌐 ${fmt(x.world_price)}</span>` : ""}`;
+  ? `<span class="save" title="${t("Dünya marketindeki en ucuz birim fiyat")}">🌐 ${fmt(x.world_price)}</span>` : ""}${soldAt(x)}`;
 const npcMark = x => x.npc ? `<span class="npcmark" title="${t("NPC'den alınan malzemeler (Bound) fiyatı bilinmediği için maliyete katılmadı")}">+NPC</span>` : "";
 const crafted = m => m.via === "craft" || m.via === "craft_npc";
 /* How a material is obtained: [css class, mark after the name, explanation]. Shared by the crafting tables and the drawer's recipe. */
@@ -47,7 +53,7 @@ function renderCraft() {
   const best = craftData.best_sales.filter(inProf);
   document.getElementById("craftBest").innerHTML = best.length
     ? best.slice(0, 12).map(x => `<tr data-key="${x.item_key}">
-        <td class="l">${named(x)}</td><td class="muted">${x.step ? t("{0} · {1}. adım", x.slot, x.step) : esc(x.slot)}</td>
+        <td class="l">${named(x)}${thinMark(x)}</td><td class="muted">${x.step ? t("{0} · {1}. adım", x.slot, x.step) : esc(x.slot)}</td>
         <td>${x.step ? approx(x.craft_cost) : money(x.craft_cost)}${npcMark(x)}</td><td class="price">${craftPrice(x)}</td>
         <td>${profitCell(x.sell_profit, !!x.step)}<span class="save">${pct(x.profit_pct)}</span></td></tr>`).join("")
     : `<tr><td colspan="5" class="empty">${t("Şu an üretip satınca kâr eden kademe yok.")}</td></tr>`;

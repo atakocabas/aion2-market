@@ -109,26 +109,36 @@ def test_deals_pick_recent_drops_below_normal_and_explain_why():
         s.db.execute("UPDATE price_snapshots SET sale_count = 12 WHERE item_key = ?", (key,))
     rows = dashboard.item_rows(s, NOW)["items"]
     picked = {r["item_key"]: r["deal"] for r in dashboard.deals(rows)}
-    assert set(picked) == {"dip", "slide"}
+    assert set(picked) == {"dip"}               # the slide rarely gets back to a price that pays the fee
     # 7-day average of 100, 100, 100 and the current 60 is 90
     assert picked["dip"]["discount"] == 33.3 and picked["dip"]["saving"] == 30
     assert "7 gün ortalamasının %33 altında" in picked["dip"]["reasons"] and "12 ilan" in picked["dip"]["reasons"]
-    assert not picked["dip"]["sliding"] and picked["slide"]["sliding"]
-    assert "düşüşte" in picked["slide"]["warning"]
+    assert not picked["dip"]["sliding"]
     # the one-line note skips what the table's columns already show (discount, listings)
     assert [n["text"] for n in picked["dip"]["note"]] == ["son listelemede %40 düştü", "30 günün dibinde"]
+    # a slide that still pays is listed with the warning
+    for r in rows:
+        if r["item_key"] == "slide":
+            r["plan"] = {**r["plan"], "expected_pct": dashboard.DEAL_MIN_EXPECTED}
+    picked = {r["item_key"]: r["deal"] for r in dashboard.deals(rows)}
+    assert picked["slide"]["sliding"] and "düşüşte" in picked["slide"]["warning"]
     assert {"text": "haftadır düşüyor", "warn": True} in picked["slide"]["note"]
     assert [r["item_key"] for r in dashboard.deals(rows)][0] == "dip"
+    # too few listings to trust the price
+    for r in rows:
+        r["count"] = dashboard.DEAL_MIN_LISTINGS - 1
+    assert dashboard.deals(rows) == []
 
 
-def test_deal_flip_profit_counts_the_market_fee():
+def test_deal_profit_counts_the_fee_and_the_chance_of_selling():
     s = Store(":memory:")
     days = (20, 15, 10, 8, 6, 4, 2)
     _series(s, "dip", [(NOW - d * DAY, 100.0) for d in days] + [(NOW - 60, 60.0)])
     s.db.execute("UPDATE price_snapshots SET sale_count = 12")
     (d,) = [r["deal"] for r in dashboard.deals(dashboard.item_rows(s, NOW)["items"], fee_pct=12)]
-    assert d["net_profit"] == 19 and d["profit_pct"] == 32.0               # 90 * 0.88 - 60
-    assert any("+19" in reason for reason in d["reasons"])
+    assert d["plan"]["sell_at"] == 100 and d["plan"]["profit"] == 28      # 100 * 0.88 - 60 if it sells
+    assert d["net_profit"] == d["plan"]["expected"] == 8                  # 45 % of the time; else 60 * 0.86
+    assert any("+28" in reason and f"%{d['plan']['chance'] * 100:.0f}" in reason for reason in d["reasons"])
 
 
 def _mat_rows(*items):

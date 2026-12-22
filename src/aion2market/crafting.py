@@ -74,6 +74,7 @@ def _tier(output: tuple[str, str], tries: float, attempt_cost: float | None, pre
           prices: dict[str, dict], fee_pct: float, alt_craft: float | None = None) -> dict:
     key, name = output
     market = prices.get(key, {}).get("price")
+    sell = prices.get(key, {}).get("sell", market)          # what selling it can count on (dashboard.sell_price)
     world = prices.get(key, {}).get("world_price")
     buy = market if world is None or (market is not None and market <= world) else world
     prev_exact = prev_best["exact_cost"] if prev_best else 0        # unrounded, so errors don't pile up
@@ -94,7 +95,8 @@ def _tier(output: tuple[str, str], tries: float, attempt_cost: float | None, pre
         "craft_cost": None if craft is None else round(craft),          # from the best previous tier
         "best": how, "cost": None if cost is None else round(cost), "exact_cost": cost,
         # crafting it (via the best route) and selling it, after the market fee
-        "sell_profit": None if craft is None or market is None else round(market * (1 - fee_pct / 100) - craft),
+        "sell_price": sell,
+        "sell_profit": None if craft is None or sell is None else round(sell * (1 - fee_pct / 100) - craft),
     }
 
 
@@ -225,14 +227,15 @@ def singles(prices: dict[str, dict], fee_pct: float = 12.0, race: str | None = N
             continue
         cost, lines, npc = recipe_cost(r, prices)
         market = prices.get(r["key"], {}).get("price")
-        revenue = None if market is None else market * r["qty"] * (1 - fee_pct / 100)
+        sell = prices.get(r["key"], {}).get("sell", market)
+        revenue = None if sell is None else sell * r["qty"] * (1 - fee_pct / 100)
         profit = None if cost is None or revenue is None else revenue - cost
         out.append({
             "item_key": r["key"], "name": r["name"], "profession": r["profession"], "category": r["category"],
             "mastery": r["mastery"], "qty": r["qty"], "materials": lines, "npc": npc,
             "cost": None if cost is None else round(cost),
             "unit_cost": None if cost is None else round(cost / r["qty"]),
-            "market_price": market, "listings": prices.get(r["key"], {}).get("count"),
+            "market_price": market, "sell_price": sell, "listings": prices.get(r["key"], {}).get("count"),
             "revenue": None if revenue is None else round(revenue),
             "profit": None if profit is None else round(profit),
             "profit_pct": None if profit is None or not cost else round(profit / cost * 100, 1),

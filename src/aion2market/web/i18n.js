@@ -27,8 +27,22 @@ const EN = {
   "Adet × fiyat, market kesintisi düşülmüş": "Qty × price, after the market fee", "Toplam (net)": "Total (net)",
   "Öneri": "Advice", "Hedef": "Target", "Şu anki fiyatın hedefe uzaklığı": "How far the current price is from the target",
   "Hedefe kalan": "To target", "Sende": "You own", "Durum": "Status", "İndirim": "Discount",
-  "Şimdi alıp 7 gün ortalamasından satarsan, market kesintisinden sonra adet başına kalan":
-    "Per-unit profit if you buy now and sell at the 7-day average, after the market fee",
+  "Satış hedefi": "Sell target", "Beklenen kâr": "Expected profit",
+  "İlanı açman önerilen fiyat ve 3 günlük ilan süresinde satılma ihtimali (geçmiş fiyatlardan)":
+    "The price to list at and the chance of selling within the 3 days a listing lasts (from past prices)",
+  "Satılmama ihtimali ve market kesintisi hesaba katılınca adet başına ortalama kalan":
+    "What's left per unit on average, counting the chance that it doesn't sell and the market fee",
+  "şans ~{0}": "~{0} chance",
+  "Satılırsa: {0} × {1} − {2} = +{3}. Satılmama ihtimali düşülünce ortalama +{4}.":
+    "If it sells: {0} × {1} − {2} = +{3}. Counting the chance that it doesn't, +{4} on average.",
+  "Satış hedefi: <b>{0}</b> · 3 günde satılma ihtimali ~{1}": "Sell target: <b>{0}</b> · ~{1} chance to sell within 3 days",
+  "Gerçek satışlar ({0} gün): ortalama <b>{1}</b> · günde ~<b>{2}</b> adet · {3} – {4}":
+    "Actual sales ({0} days): average <b>{1}</b> · ~<b>{2}</b> a day · {3} – {4}",
+  "Oyunun fiyat penceresinden, {0}": "From the game's price window, {0}",
+  "İlan fiyatı 7 gün ortalamasının üstünde; kâr ortalamadan hesaplandı": "The listing asks more than the 7-day average; profit is counted at the average",
+  "satış {0} sayıldı": "counted at {0}", "az ilan": "few listings",
+  "Az ilan var; bu fiyattan alıcı bulmak zor olabilir": "Few listings; finding a buyer at this price may be hard",
+  "{0} fiyatından satılırsa": "If sold at {0}",
   "Al-sat kârı": "Flip profit", "30 gün aralığı": "30-day range", "Malzeme": "Material", "Malzeme fiyatı": "Material price",
   "En ucuz kaynak": "Cheapest source", "Üretimde tasarruf": "Crafting saving",
   "Dönüştürüp satma kârı": "Morph-and-sell profit", "Adım": "Step", "Üretim maliyeti": "Crafting cost",
@@ -105,9 +119,9 @@ const EN = {
   "Henüz favorin yok. Diğer sayfalarda bir item'ın ☆ işaretine tıkla ya da item'ı açıp hedef fiyat gir.":
     "No favorites yet. Click an item's ☆ on the other pages, or open an item and enter a target price.",
   // deals
-  "Şu an <b>kendi 7 günlük ortalama fiyatının en az {0} altında</b> olan ve <b>son listelemede ya da 7 günde en az {1} düşen</b> itemler. En az {2} ilanı ve {3} günlük geçmişi olmalı; uydurma uç fiyatlar sayılmaz. Ayrıca <b>dönüştürüp satınca</b> (Odyle → aynı kademedeki malzeme 1:1, her malzeme → bir alt kademesi 1:3) vergi sonrası fiyatının en az {4} kadar kâr bırakan malzemeler de listelenir; geçmişe bakılmaz. Sıralama: indirim × 30 günün dibine yakınlık × ilan sayısı; bir haftadır düşüşte olanlar ani düşüşlerin arkasına alınır.":
-    "Items currently <b>at least {0} under their own 7-day average</b> that <b>fell at least {1} since the last listing or over 7 days</b>. They need at least {2} listings and {3} days of history; bogus outlier prices don't count. Also listed: <b>materials that, converted and sold</b> (Odyle → any material of its grade 1:1, every material → 3 of its next lower grade), leave at least {4} of their price after the fee; history doesn't matter for these. Ranking: discount × closeness to the 30-day bottom × listings; items sliding for a week rank behind sudden dips.",
-  "Şu an normal fiyatının altında olan itemler: <b>{0}</b> öneri": "Items below their usual price right now: <b>{0}</b> suggestions",
+  "Her item için son 7 ve 2 günün fiyatlarından <b>en kazançlı satış hedefi</b> ve o fiyattan <b>3 günde satılma ihtimali</b> bulunur. Beklenen kâr, satılırsa kalan kâr ile satılmazsa bugünkü fiyattan çıkmanın zararının ihtimalle ağırlıklı ortalamasıdır; kesinti dahildir. Beklenen getirisi en az {0}, ilanı en az {1}, geçmişi en az {2} gün olan itemler listelenir; uydurma uç fiyatlar sayılmaz. Ayrıca <b>dönüştürüp satınca</b> (Odyle → aynı kademedeki malzeme 1:1, her malzeme → bir alt kademesi 1:3) vergi sonrası en az {3} kâr bırakan malzemeler de listelenir. Sıralama: beklenen getiri × ilan sayısı. Tek tek öneriler zarar edebilir; paranı birkaç iteme böl.":
+    "For each item, the prices of the last 7 and 2 days give the <b>best price to list at</b> and the <b>chance of selling there within 3 days</b>. Expected profit averages the profit if it sells and the loss of leaving at today's price if it doesn't, weighted by that chance; the fee is included. Items with an expected return of at least {0}, at least {1} listings and {2} days of history are listed; bogus outlier prices don't count. Materials that leave at least {3} after tax when <b>converted and sold</b> (Odyle → a material of the same grade 1:1, any material → its lower grade 1:3) are listed too. Order: expected return × number of listings. Single suggestions can lose money; spread yours over several items.",
+  "Şu an alıp satmaya değer görünen itemler: <b>{0}</b> öneri": "Items that look worth buying to resell right now: <b>{0}</b> suggestions",
   " (filtrelerle {0} tanesi gizli)": " ({0} hidden by filters)", "adet başı {0} ucuz": "{0} cheaper each",
   "Fiyatın 30 günlük aralıktaki yeri; en dipteki önce": "Where the price sits in its 30-day range; lowest first",
   "{0} getiri": "{0} return","30 günlük aralık (uç değerler hariç) {0} – {1}": "30-day range (outliers excluded) {0} – {1}",
@@ -123,12 +137,12 @@ const EN = {
   "Envanter henüz yok. Oyuna giriş yaptığında kendiliğinden gelir.": "No inventory yet. It arrives by itself when you log in to the game.",
   "Çanta": "Bag", "Depo": "Warehouse",
   "Depo henüz yok. Bir sonraki oyuna girişte dolar.": "No warehouse yet. It fills in at your next login to the game.",
-  '"Sat": fiyat 7 gün ortalamasının en az %10 üstünde ya da 7 günde en az %15 yükselmiş. "Bekle": 7 gün ortalamasının en az %10 altında. ':
-    '"Sell": the price is at least 10% over its 7-day average or rose at least 15% in 7 days. "Wait": at least 10% under its 7-day average. ',
+  '"Sat": fiyat 7 gün ortalamasının en az %10 üstünde ya da 7 günde en az %15 yükselmiş. "Bekle": daha yüksek bir fiyattan listelemek, satılmama ihtimaline rağmen ortalama en az %5 fazla bırakıyor ya da fiyat 7 gün ortalamasının en az %10 altında. ':
+    '"Sell": at least 10% over the 7-day average or up at least 15% in 7 days. "Wait": listing at a higher price brings at least 5% more on average even counting the chance that it doesn\'t sell, or the price is at least 10% under the 7-day average. ',
   "Odyle ve üretim malzemeleri için: \"Sat, geri al\": fiyat bir sıçrama (7 gün ortalamasının en az %10 üstünde ve 30 günlük medyanın üstünde) ve şimdi satıp en ucuz yoldan geri almak vergi sonrası geri alma maliyetinin en az %5'i kadar kâr bırakıyor. Geri alma maliyeti 7 gün ortalamalarıyla hesaplanır: itemin kendisi ya da ona dönüşen bir üst kademe veya Odyle (verdiği adede bölünerek). Diğer durumlarda \"Üretime sakla\". ":
     "For Odyle and crafting materials: \"Sell, buy back\": the price is a spike (at least 10% over its 7-day average and above its 30-day median) and selling now, then buying back the cheapest way, leaves at least 5% of the buy-back cost after tax. The buy-back cost uses 7-day averages: the item itself, or a higher grade or Odyle that converts into it (divided by the units it gives). Otherwise \"Keep for crafting\". ",
-  "Önerilen fiyat, en ucuz ilanın 1 altı (en ucuz ilan uydurmaysa 7 gün ortalaması). Market kesintisi {0}. ":
-    "The suggested price is 1 under the cheapest listing (the 7-day average if that listing is bogus). Market fee {0}. ",
+  "Önerilen fiyat, en ucuz ilanın 1 altı (en ucuz ilan uydurma ya da hatalıysa normal fiyatı). Market kesintisi {0}. ":
+    "The suggested price is 1 under the cheapest listing (its normal price if that listing is bogus or mistyped). Market fee {0}. ",
   "Markette şu an ilanı olmayan {0} item listede yok: {1}.": "{0} items with no listings on the market right now aren't shown: {1}.",
   // my sales
   "Satışlarım": "My sales", "Satıştaki ilanlarım": "My active listings", "Geçildiğin ilanlar": "Undercut listings",
@@ -289,8 +303,8 @@ const EN = {
   "Satılan marketin kesintisinden sonra adet başına kalan": "Left per unit after the selling market's fee",
   "Bir marketten alıp diğerinde satınca, satılan marketin kesintisinden sonra kâr bırakan itemler: <b>{0}</b>.":
     "Items that turn a profit when bought on one market and sold on the other, after the selling market's fee: <b>{0}</b>.",
-  "Sunucudan alıp dünyada satmak: dünya fiyatı × {0} − sunucu fiyatı. Dünyadan alıp sunucuda satmak: sunucu fiyatı × {1} − dünya fiyatı. İki tarafta da en ucuz ilan kullanılır; uydurma uç ilanlar sayılmaz. İlanlar her an değişebilir, almadan önce oyunda kontrol et.":
-    "Buy on the server, sell on the World Market: World price × {0} − server price. Buy on the World Market, sell on the server: server price × {1} − World price. The cheapest listing is used on both sides; bogus outlier listings don't count. Listings change any time, check in game before buying.",
+  "Sunucudan alıp dünyada satmak: dünya fiyatı × {0} − sunucu fiyatı. Dünyadan alıp sunucuda satmak: sunucu fiyatı × {1} − dünya fiyatı. Alırken en ucuz ilan, satarken en ucuz ilan ile 7 gün ortalamasının düşüğü kullanılır; satılacak markette en az 2 ilan olmalı ve fiyatlar en fazla 2 günlük olmalı. Sıralama adet başı kâra göre; satılacak markette ilanı az olanlar geriye alınır. Almadan önce oyunda kontrol et.":
+    "Buy on the server, sell on the World Market: World price × {0} − server price. Buy on the World Market, sell on the server: server price × {1} − World price. Buying counts at the cheapest listing, selling at the lower of the cheapest listing and the 7-day average; the selling market needs at least 2 listings and prices may be at most 2 days old. Ordered by profit each, with thin selling markets moved down. Check in game before buying.",
   "sunucudan al → dünyada sat": "buy on server → sell on World", "dünyadan al → sunucuda sat": "buy on World → sell on server",
   "Şu an iki market arasında vergi sonrası kâr bırakan fark yok.": "No gap between the two markets pays after tax right now.",
   "dünyada satılması gerekenlerle +{0}": "+{0} by selling the right ones on the World Market", "dünyada {0}": "World {0}",
