@@ -30,7 +30,9 @@ def test_craft_costs_accumulate_with_expected_tries():
     g = _guard(_prices())
     s1, s2 = g["steps"][0]["result"], g["steps"][1]["result"]
     assert s1["attempt_cost"] == 100 and s1["craft_cost"] == round(100 * 4.295471)        # 10 units x 10
-    assert s2["craft_cost"] == round(100 * 4.295471 + 140 * 4.226813)                      # 14 units in step 2
+    # step 2: 14 units and one step 1 item in every attempt
+    assert s2["attempt_cost"] == round(140 + 100 * 4.295471)
+    assert s2["craft_cost"] == round((140 + 100 * 4.295471) * 4.226813)
     assert s1["best"] == "craft" and s1["market_price"] is None
     assert g["route"] == "Baştan üret (1-8. adımlar)"          # now through the item level 102 upgrades
 
@@ -42,11 +44,34 @@ def test_buying_a_cheap_tier_cuts_the_route_and_profit_counts_the_fee():
     assert s3["best"] == "buy" and s3["cost"] == 1000
     # step 4: the normal item plus succession materials (15 units) beats waiting for the 25 % proc
     assert s4["best"] == "craft" and s4["by_succession"]
-    assert s4["craft_cost"] == round(1000 + 500 * 1.056636 + 150) < round(1000 + 500 * 4.226543)
+    assert s4["craft_cost"] == round(1500 * 1.056636 + 150) < round(1500 * 4.226543)
     assert s4["sell_profit"] == round(1_000_000 * 0.88 - s4["craft_cost"])
     assert g["route"] == "Artisan's Splendent Orichalcum Guard al, 4-8. adımları üret"
     normal = g["steps"][3]["normal_result"]
-    assert normal["craft_cost"] == round(1000 + 500 * 1.056636)
+    assert normal["craft_cost"] == round(1500 * 1.056636) and normal["leftover"] is None
+
+
+def _step2(normal_price, count):
+    """Step 2 of the Guard chain with its normal item listed like this; an attempt costs 240."""
+    prices = _prices(**{"115050016": 100.0})
+    prices["115050017"] = {"price": normal_price, "count": count}
+    return _guard(prices)["steps"][1]["result"]
+
+
+def test_normal_items_left_before_the_combo_are_sold():
+    r = _step2(50.0, 5)
+    assert (r["leftover"]["item_key"], r["leftover"]["name"]) == ("115050017", "Expert's Orichalcum Guard")
+    assert r["leftover"]["qty"] == pytest.approx(3.0, abs=0.01)               # 4 successes per combo: 3 normal ones
+    qty = r["leftover"]["qty"]
+    assert r["leftover"]["income"] == round(qty * 50 * 0.88)
+    assert r["craft_cost"] == round(240 * 4.226813 - qty * 50 * 0.88)
+
+
+def test_a_hardly_listed_or_overpriced_normal_item_does_not_make_crafting_free():
+    thin = _step2(50.0, 4)
+    assert thin["leftover"]["income"] == 0 and thin["craft_cost"] == round(240 * 4.226813)
+    wish = _step2(10_000_000.0, 9)                                            # counts as one attempt's cost at most
+    assert wish["leftover"]["income"] == round(240 * wish["leftover"]["qty"]) and wish["craft_cost"] > 240
 
 
 def test_odyle_morph_used_when_cheaper_and_missing_prices_block_crafting():
@@ -138,7 +163,8 @@ def test_recipes_of_a_chain_combo_tier_include_the_previous_tier():
     assert first["price"] == pytest.approx(100 * 4.295471)                  # crafting the tier before it
     assert [m["item_key"] for m in rest] == [k for k, _, _ in step2["materials"]]
     assert not any(m["has_recipe"] for m in rest) and all(set(m) == MATERIAL_KEYS for m in r["materials"])
-    assert r["cost"] == 140 and r["unit_cost"] == round(100 * 4.295471 + 140 * 4.226813)   # as plan() has it
+    assert r["cost"] == round(140 + 100 * 4.295471)                                       # as plan() has it
+    assert r["unit_cost"] == round((140 + 100 * 4.295471) * 4.226813)
     assert r["market_price"] is None
     # the first tier consumes no equipment
     [r1] = crafting.recipes_of(GUARD["steps"][0]["output"][0], _prices())
@@ -152,11 +178,11 @@ def test_recipes_of_the_normal_last_tier():
     assert not r["combo"] and r["tries"] == 1.056636 and r["market_price"] == 9000.0
     assert (r["materials"][0]["item_key"], r["materials"][0]["price"], r["materials"][0]["via"]) == \
         ("115030014", 1000.0, "market")                                      # buying the tier before is cheaper
-    assert r["cost"] == 500 and r["unit_cost"] == round(1000 + 500 * 1.056636)
+    assert r["cost"] == 1500 and r["unit_cost"] == round(1500 * 1.056636)
     combo, by_succession = crafting.recipes_of("115030021", prices)
-    assert combo["combo"] and combo["unit_cost"] == round(1000 + 500 * 4.226543)
+    assert combo["combo"] and combo["unit_cost"] == round(1500 * 4.226543)
     assert by_succession["succession"] and by_succession["tries"] == 1.0
-    assert by_succession["unit_cost"] == round(1000 + 500 * 1.056636 + 150)
+    assert by_succession["unit_cost"] == round(1500 * 1.056636 + 150)
     del prices["610530001"]                                                  # a material without a price
     [r] = crafting.recipes_of(GUARD["steps"][0]["output"][0], prices)
     assert r["cost"] is None and r["unit_cost"] is None

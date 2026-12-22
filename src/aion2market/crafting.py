@@ -1,7 +1,7 @@
 """Buy-or-craft and craft-and-sell at current market prices, for every recipe in recipes.py.
 
-Chains (equipment): for every tier, best = min(buy it on the market, best previous tier + this step's
-expected material cost). Single recipes (potions, food, scrolls, materials): the cost of one craft
+Chains (equipment): for every tier, best = min(buy it on the market, expected attempts x (best previous tier +
+this step's materials) - what the normal items left by the attempts without a combo sell for). Single recipes (potions, food, scrolls, materials): the cost of one craft
 against what its output sells for after the market fee.
 
 A material costs the cheapest of: buying it, converting something bought (Odyle of its grade 1:1, or itself /
@@ -14,6 +14,7 @@ from __future__ import annotations
 from . import conversions
 from .recipes import CHAINS, SINGLES, is_npc_item, recipes_for
 
+LEFTOVER_MIN_LISTINGS = 5     # a normal item listed less than this has no price worth counting on
 MAX_DEPTH = 3                 # material -> its recipe -> its materials ...
 
 
@@ -70,15 +71,30 @@ def _step_cost(step: dict, prices: dict[str, dict], known: dict[str, dict] | Non
     return cost, lines, npc
 
 
-def _tier(output: tuple[str, str], tries: float, attempt_cost: float | None, prev_best: dict | None,
-          prices: dict[str, dict], fee_pct: float, alt_craft: float | None = None) -> dict:
+def _leftover(leftover: tuple[str, str, float], attempt: float | None, prices: dict[str, dict],
+              fee_pct: float) -> dict:
+    """The normal items left while waiting for one combo and what selling them brings in after the fee. One is
+    never worth more than an attempt costs, or a wishful listing would make crafting look free."""
+    key, name, qty = leftover
+    p = prices.get(key, {})
+    sell = p.get("sell", p.get("price")) if p.get("count", 0) >= LEFTOVER_MIN_LISTINGS else None
+    each = 0.0 if sell is None or attempt is None else min(sell * (1 - fee_pct / 100), attempt)
+    return {"item_key": key, "name": name, "qty": qty, "income": each * qty}
+
+
+def _tier(output: tuple[str, str], tries: float, material_cost: float | None, prev_best: dict | None,
+          prices: dict[str, dict], fee_pct: float, alt_craft: float | None = None,
+          leftover: tuple[str, str, float] | None = None) -> dict:
     key, name = output
     market = prices.get(key, {}).get("price")
     sell = prices.get(key, {}).get("sell", market)          # what selling it can count on (dashboard.sell_price)
     world = prices.get(key, {}).get("world_price")
     buy = market if world is None or (market is not None and market <= world) else world
     prev_exact = prev_best["exact_cost"] if prev_best else 0        # unrounded, so errors don't pile up
-    craft = None if attempt_cost is None or prev_exact is None else attempt_cost * tries + prev_exact
+    # every attempt uses up one of the previous tier too
+    attempt_cost = None if material_cost is None or prev_exact is None else material_cost + prev_exact
+    left = _leftover(leftover, attempt_cost, prices, fee_pct) if leftover else None
+    craft = None if attempt_cost is None else attempt_cost * tries - (left["income"] if left else 0)
     proc_craft = craft                                  # waiting for the proc, or the plain recipe
     by_succession = alt_craft is not None and (craft is None or alt_craft < craft)
     if by_succession:
@@ -90,9 +106,9 @@ def _tier(output: tuple[str, str], tries: float, attempt_cost: float | None, pre
         "item_key": key, "name": name, "tries": tries, "by_succession": by_succession,
         "proc_craft_cost": None if proc_craft is None else round(proc_craft),
         "attempt_cost": None if attempt_cost is None else round(attempt_cost),
-        "expected_material_cost": None if attempt_cost is None else round(attempt_cost * tries),
+        "leftover": left and {**left, "income": round(left["income"])},
         "market_price": market, "listings": prices.get(key, {}).get("count"),
-        "craft_cost": None if craft is None else round(craft),          # from the best previous tier
+        "craft_cost": None if craft is None else round(craft),          # from the best previous tier, on average
         "best": how, "cost": None if cost is None else round(cost), "exact_cost": cost,
         # crafting it (via the best route) and selling it, after the market fee
         "sell_price": sell,
@@ -132,7 +148,7 @@ def _plan_chain(chain: dict, prices: dict[str, dict], fee_pct: float, lang: str)
                 if s_cost is not None and normal_cost is not None:
                     alt = normal_cost + s_cost
                     npc = npc or s_npc
-        tier = _tier(step["output"], step["tries"], attempt, prev, prices, fee_pct, alt)
+        tier = _tier(step["output"], step["tries"], attempt, prev, prices, fee_pct, alt, step.get("leftover"))
         entry["result"] = tier
         steps.append(entry)
         known[step["output"][0]] = tier
@@ -178,8 +194,7 @@ def recipes_of(key: str, prices: dict[str, dict], fee_pct: float = 12.0, race: s
             npc_before = s["result"]["best"] == "craft" and (s["npc"] or npc_before)
         materials = _material_lines(steps[i]["materials"])
         if i:
-            # The previous tier's result is consumed too, once per finished item (not per attempt), and
-            # it costs whatever its own cheapest route does.
+            # Every attempt consumes the previous tier's result too, at whatever its own cheapest route costs.
             prev = steps[i - 1]["result"]
             via = {"buy": "world" if prev.get("buy_world") else "market",
                    "craft": "craft_npc" if npc_before else "craft"}.get(prev["best"])
@@ -188,7 +203,7 @@ def recipes_of(key: str, prices: dict[str, dict], fee_pct: float = 12.0, race: s
         out.append({"profession": chain["profession"], "category": chain["slot"],
                     "mastery": chain["steps"][i]["mastery"], "race": chain["race"], "qty": 1,
                     "combo": not normal and not chain["steps"][i].get("upgrade"), "tries": tier["tries"],
-                    "materials": materials,
+                    "leftover": tier["leftover"], "materials": materials,
                     "cost": tier["attempt_cost"], "unit_cost": tier["proc_craft_cost"],
                     "market_price": tier["market_price"],
                     "npc": steps[i]["npc"] or npc_before})

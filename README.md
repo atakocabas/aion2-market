@@ -227,8 +227,9 @@ Sınırlar: kuşanılmış ekipman aynı mesajlarda gelir ama sayılmaz. Servis 
 
 **Üretim** sekmesi Guard, Earring, Ring, Necklace, Mace, Longsword ve Greatsword zincirlerinin 4 adımını şu anki market fiyatlarıyla hesaplar. Tarifler, malzeme miktarları ve beklenen deneme sayıları topluluğun crafting tablosundan ([recipes.py](src/aion2market/recipes.py), Mastery 100):
 
-- Her kademe için en ucuz yol: marketten **al** ya da bir önceki kademenin en ucuz yolu + bu adımın malzemesiyle **üret**. Böylece "Artisan's'ı al, 4. adımı üret" gibi karışık yollar da bulunur.
-- Üretim maliyeti = bir denemenin malzemesi × beklenen deneme sayısı (her adımda %25 kombo; 4. adımın normal sonucu ~1,06 deneme).
+- Her kademe için en ucuz yol: marketten **al** ya da bir önceki kademeyi en ucuz yoldan edinip bu adımın malzemesiyle **üret**. Böylece "Artisan's'ı al, 4. adımı üret" gibi karışık yollar da bulunur.
+- Üretim maliyeti = bir deneme × beklenen deneme sayısı − kalan normal itemlerin satışı. Her deneme önceki kademenin Splendent itemini de harcar ve üç sonuçtan birini verir: fail (~%5, bir şey kalmaz), success (normal item) ya da combo (%25, Splendent). Bir kombo için ortalama ~4,2 deneme gerekir ve ~3 normal item kalır.
+- Kalan normal itemin geliri yalnızca markette en az 5 ilanı varsa, kesinti düşülerek ve en fazla bir denemenin maliyeti kadar sayılır.
 - Bir malzeme, Odyle alıp dönüştürmekle daha ucuza geliyorsa o fiyat kullanılır (mor gösterilir).
 - **Üret-sat kârı:** en ucuz yoldan üretip markette satınca kesinti sonrası kalan. Sayfanın başında en kârlı kademeler listelenir.
 - Tarif itemleri her zaman aion2.exchange sorgusuna eklenir, fiyatları güncel kalır. Şansa bağlı olduğu için gerçek maliyet sapabilir.
