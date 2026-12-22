@@ -231,7 +231,8 @@ Sınırlar: kuşanılmış ekipman aynı mesajlarda gelir ama sayılmaz. Servis 
 - Üretim maliyeti = bir deneme × beklenen deneme sayısı − kalan normal itemlerin satışı. Her deneme önceki kademenin Splendent itemini de harcar ve üç sonuçtan birini verir: fail (~%5, bir şey kalmaz), success (normal item) ya da combo (%25, Splendent). Bir kombo için ortalama ~4,2 deneme gerekir ve ~3 normal item kalır.
 - Kalan normal itemin geliri yalnızca markette en az 5 ilanı varsa, kesinti düşülerek ve en fazla bir denemenin maliyeti kadar sayılır.
 - Bir malzeme, Odyle alıp dönüştürmekle daha ucuza geliyorsa o fiyat kullanılır (mor gösterilir).
-- **Üret-sat kârı:** en ucuz yoldan üretip markette satınca kesinti sonrası kalan. Sayfanın başında en kârlı kademeler listelenir.
+- **Transfer (succession):** garantilidir ama itemi karaktere bağlar. Kendin kullanacağın item için en ucuz yol olabilir; satılamadığından üret-sat kârına katılmaz.
+- **Üret-sat kârı:** satılabilir şekilde (4. adımın Splendent'ı için komboyla) üretip markette satınca kesinti sonrası kalan. Sayfanın başında en kârlı kademeler listelenir.
 - Tarif itemleri her zaman aion2.exchange sorgusuna eklenir, fiyatları güncel kalır. Şansa bağlı olduğu için gerçek maliyet sapabilir.
 
 ### Item adları ve ikonlar
