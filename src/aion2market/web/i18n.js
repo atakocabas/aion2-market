@@ -20,6 +20,11 @@ const EN = {
   "Bir haftadır sürekli düşen itemlerin dibi daha aşağıda olabilir": "Items falling all week may not have bottomed yet",
   "Düşüşü sürenleri gizle": "Hide ongoing slides", "Görmek istemediğin itemleri gizle": "Hide items you don't want to see",
   "⊘ Gizle": "⊘ Hide", ", gösteriliyor": ", shown",
+  "Ayarlar": "Settings", "Seçili sunucunun adı": "Name of the selected server", "Item ara": "Search items", "Kategori": "Category",
+  "Fiyat yönü": "Price direction", "Satırlar arasında gez": "Move between rows", "Detayı aç": "Open details", "Sürüm": "Version",
+  "{0} filtresini kaldır": "Remove filter {0}", "Filtreleri temizle": "Clear filters", "Veri yok": "No data",
+  "Bağlantı yok": "No connection", "Aramana uyan üretim yok.": "No crafting matches your search.",
+  "Bu meslekte ekipman zinciri yok.": "No equipment chains in this profession.",
   // table headers
   "Item": "Item", "Birim fiyat": "Unit price", "İlan": "Listings", "Trend": "Trend", "Güncelleme": "Updated",
   "Adet": "Qty", "7 gün ort.": "7-day avg.", "7 gün ort. göre": "vs 7-day avg.",
@@ -253,7 +258,7 @@ const EN = {
   "Son 30 günün fiyatlarının çok üstünde (7 gün ort. {0}); büyük ihtimalle tek bir uydurma ilan, değişim hesaplanmadı.":
     "Far above the last 30 days' prices (7-day avg. {0}); most likely a single bogus listing, change not calculated.",
   "30 gün en düşük {0} · en yüksek {1} · {2} kayıt": "30-day low {0} · high {1} · {2} records",
-  " · camgöbeği bant: 6 saatlik en düşük–en yüksek (aion2.exchange)": " · cyan band: 6-hour low–high (aion2.exchange)",
+  " · mavi bant: 6 saatlik en düşük–en yüksek (aion2.exchange)": " · blue band: 6-hour low–high (aion2.exchange)",
   " · {0} uç değer (30 günlük medyan {1}'in ×{2} üstü ya da ¼ altı) gösterilmedi":
     " · {0} outliers (over ×{2} or under ¼ of the 30-day median {1}) not shown",
   "Haftalık düzen (bu item)": "Weekly pattern (this item)",
@@ -306,8 +311,8 @@ const EN = {
     "If you sell, you keep (each): server {0} ({1} fee) · World {2} ({3} fee)",
   "dünyada sat +{0}": "sell on World +{0}", "sunucuda sat +{0}": "sell on server +{0}",
   "<b>dünyada sat</b> (+{0})": "<b>sell on the World Market</b> (+{0})", "<b>sunucuda sat</b> (+{0})": "<b>sell on the server</b> (+{0})",
-  "Dünya marketi henüz görülmedi: oyunda dünya marketini bir kez açınca fiyatları gelir ve her sayfada sunucu marketiyle karşılaştırılır. Kendi bulamazsa sağ üstte o sunucuyu seçip 🌐 ile işaretleyebilirsin.":
-    "The World Market hasn't been seen yet: open it once in game and its prices are compared with the server market on every page. If it isn't recognised, pick that server at the top right and mark it with 🌐.",
+  "Dünya marketi henüz görülmedi: oyunda dünya marketini bir kez açınca fiyatları gelir ve her sayfada sunucu marketiyle karşılaştırılır. Kendi bulamazsa sağ üstte o sunucuyu seçip ayarlardan işaretleyebilirsin.":
+    "The World Market hasn't been seen yet: open it once in game and its prices are compared with the server market on every page. If it isn't recognised, pick that server at the top right and mark it in the settings.",
   "Dünya marketi karşılaştırması: alırken iki markette de vergi yok, sadece fiyat karşılaştırılır. Satarken sunucu marketi {0}, dünya marketi {1} keser; hangisinin eline daha çok bıraktığı buna göre hesaplanır.":
     "World Market comparison: buyers pay no tax on either market, so buying compares prices alone. When selling, the server market takes {0} and the World Market {1}; which leaves you more is worked out from that.",
   "Bu sunucuyu dünya marketi olarak işaretle": "Mark this server as the World Market",
@@ -343,8 +348,8 @@ const STATIC = [];
 {
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) if (n.nodeValue.trim() && n.parentElement.tagName !== "SCRIPT") STATIC.push([n, n.nodeValue]);
-  document.querySelectorAll("[title], [placeholder]").forEach(el =>
-    ["title", "placeholder"].forEach(a => { if (el.hasAttribute(a)) STATIC.push([el, el.getAttribute(a), a]); }));
+  document.querySelectorAll("[title], [placeholder], [aria-label]").forEach(el =>
+    ["title", "placeholder", "aria-label"].forEach(a => { if (el.hasAttribute(a)) STATIC.push([el, el.getAttribute(a), a]); }));
 }
 function translateStatic() {
   STATIC.forEach(([n, orig, attr]) => {

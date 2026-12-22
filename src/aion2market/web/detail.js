@@ -3,10 +3,12 @@
 const drawer = document.getElementById("drawer"), scrim = document.getElementById("scrim");
 
 function closeDrawer() {
+  const from = selected;
   selected = null;
   drawer.classList.remove("on"); scrim.classList.remove("on");
   drawer.setAttribute("aria-hidden", "true");
   render();
+  if (from) focusRow(rowsShown().find(tr => tr.dataset.key === from));
 }
 
 // A missing or failing recipe endpoint only drops the recipe section; the rest of the drawer still opens.
@@ -88,7 +90,7 @@ function recipeHtml({ recipes = [], inventory_ts: seen }) {
   }).join("") + `<div class="hint" style="margin-top:6px">${t("Bir malzemeye tıklayınca onun fiyatı ve tarifi açılır.")}</div>`;
 }
 
-const RECIPE_KEYS = "[data-mat], [data-step]";       // the recipe's buttons, for keeping keyboard focus
+const RECIPE_KEYS = "#dx, [data-mat], [data-step]";       // the drawer's buttons, for keeping keyboard focus
 let drawerFrom = null;                   // the page the drawer was opened from; decides where the recipe sits
 async function openItem(key, quiet) {
   if (selected !== key) craftCount = 1;
@@ -124,7 +126,7 @@ async function openItem(key, quiet) {
         <h2 class="${gradeCls(d.info)}">${d.name ? esc(d.name) : `<span class="muted">${t("Adsız item")}</span>`}</h2>
         ${d.info ? `<div style="margin-top:4px"><span class="chip ${gradeCls(d.info)}">${esc(d.info.grade_name || "")}</span><span class="muted">${esc(d.info.category || "")}</span></div>` : ""}
       </div>
-      <button class="x" id="dx" title="${t("Kapat")}">✕</button>
+      <button class="x" id="dx" title="${t("Kapat")}" aria-label="${t("Kapat")}">✕</button>
     </div>
     ${recipeFirst ? recipe : ""}
     <div class="namebox">
@@ -152,7 +154,7 @@ async function openItem(key, quiet) {
     </div>` : ""}
     ${row ? `<div class="stats">${statBox(t("Son listeleme"), row.prev)}${statBox(t("7 gün"), row.week)}${statBox(t("30 gün"), row.month)}</div>` : ""}
     <div class="chart" id="chart"></div>
-    ${prices30.length ? `<div class="hint" style="margin-top:6px">${t("30 gün en düşük {0} · en yüksek {1} · {2} kayıt", fmt(Math.min(...prices30)), fmt(Math.max(...prices30)), d.history.length)}${ranges30.length ? t(" · camgöbeği bant: 6 saatlik en düşük–en yüksek (aion2.exchange)") : ""}${
+    ${prices30.length ? `<div class="hint" style="margin-top:6px">${t("30 gün en düşük {0} · en yüksek {1} · {2} kayıt", fmt(Math.min(...prices30)), fmt(Math.max(...prices30)), d.history.length)}${ranges30.length ? t(" · mavi bant: 6 saatlik en düşük–en yüksek (aion2.exchange)") : ""}${
       hiddenPoints ? t(" · {0} uç değer (30 günlük medyan {1}'in ×{2} üstü ya da ¼ altı) gösterilmedi", hiddenPoints, fmt(tp.median), (tp.high / tp.median).toFixed(0)) : ""}</div>` : ""}
     ${d.weekdays ? `<h3>${t("Haftalık düzen (bu item)")}</h3><div class="week" style="margin-bottom:4px">${d.weekdays.by_day.map((v, i) =>
         `<div class="d ${v != null && d.weekdays.cheapest_day === i ? "cheap"
@@ -229,6 +231,7 @@ async function openItem(key, quiet) {
     drawer.setAttribute("aria-hidden", "false");
     drawer.scrollTop = 0;
     render();
+    document.getElementById("dx").focus({ preventScroll: true });
   }
 }
 
@@ -251,24 +254,24 @@ function drawChart(box, history, ranges = []) {
   const pts = history.map(h => [X(h[0]), Y(h[1])]);
   const line = pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ");
   const area = `${L},${H - B} ${line} ${(W - R)},${H - B}`;
-  const ticks = [hi, (hi + lo) / 2, lo].map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#323a5c" stroke-dasharray="3 4"/>` +
-    `<text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" fill="#9ba3c2" font-size="11">${fmt(v)}</text>`).join("");
+  const ticks = [hi, (hi + lo) / 2, lo].map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="3 4"/>` +
+    `<text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" fill="var(--muted)" font-size="11">${fmt(v)}</text>`).join("");
   const mid = r => X(r[0] + r[1] / 2);
   const band = ranges.length > 1
     ? `<polygon points="${[...ranges.map(r => `${mid(r).toFixed(1)},${Y(r[3]).toFixed(1)}`),
                           ...ranges.slice().reverse().map(r => `${mid(r).toFixed(1)},${Y(r[2]).toFixed(1)}`)].join(" ")}"
-         fill="rgba(134,211,227,.12)" stroke="rgba(134,211,227,.35)" stroke-width="1" vector-effect="non-scaling-stroke"/>`
+         fill="rgba(138,184,255,.12)" stroke="rgba(138,184,255,.35)" stroke-width="1" vector-effect="non-scaling-stroke"/>`
     : "";
   const rangeAt = t => ranges.find(r => t >= r[0] && t <= r[0] + r[1]);
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-      <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#e7c47c" stop-opacity=".25"/><stop offset="1" stop-color="#e7c47c" stop-opacity="0"/></linearGradient></defs>
+      <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:var(--gold)" stop-opacity=".25"/><stop offset="1" style="stop-color:var(--gold)" stop-opacity="0"/></linearGradient></defs>
       ${ticks}
       ${band}
       <polygon points="${area}" fill="url(#g)"/>
-      <polyline points="${line}" fill="none" stroke="#e7c47c" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-      <text x="${L}" y="${H - 6}" fill="#9ba3c2" font-size="11">${fmtTime(x0)}</text>
-      <text x="${W - R}" y="${H - 6}" fill="#9ba3c2" font-size="11" text-anchor="end">${fmtTime(x1)}</text>
-      <circle id="dot" r="4" fill="#e7c47c" stroke="#121626" stroke-width="2" style="display:none"/>
+      <polyline points="${line}" fill="none" stroke="var(--gold)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+      <text x="${L}" y="${H - 6}" fill="var(--muted)" font-size="11">${fmtTime(x0)}</text>
+      <text x="${W - R}" y="${H - 6}" fill="var(--muted)" font-size="11" text-anchor="end">${fmtTime(x1)}</text>
+      <circle id="dot" r="4" fill="var(--gold)" stroke="var(--bg2)" stroke-width="2" style="display:none"/>
     </svg><div class="tip" id="tip"></div>`;
   const svg = box.querySelector("svg"), dot = box.querySelector("#dot"), tip = box.querySelector("#tip");
   svg.addEventListener("mousemove", e => {
