@@ -41,11 +41,7 @@ const bind = (id, key, get) => { const el = document.getElementById(id); el.addE
 bind("q", "q", el => el.value);
 bind("dir", "dir", el => el.value);
 bind("cat", "cat", el => el.value);
-document.getElementById("cat").addEventListener("input", syncCatReset);
-document.getElementById("catReset").onclick = () => {
-  document.getElementById("cat").value = "";
-  state.cat = ""; save(); syncCatReset(); render();
-};
+document.getElementById("cat").addEventListener("input", syncFilterInputs);
 bind("minc", "minc", el => Math.max(0, +el.value || 0));
 bind("hideEmpty", "hideEmpty", el => el.checked);
 bind("hideSliding", "hideSliding", el => el.checked);
@@ -135,20 +131,6 @@ document.getElementById("hideEmpty").checked = state.hideEmpty;
 document.querySelectorAll("#period button").forEach(b => b.classList.toggle("on", b.dataset.p === state.period));
 document.getElementById("refresh").onclick = refresh;
 document.getElementById("server").onchange = e => { state.server = +e.target.value; save(); closeDrawer(); refresh(); };
-// Inline editor (embedded browsers may not support prompt()).
-const srvEditing = on => {
-  document.getElementById("srvedit").hidden = !on;
-  document.getElementById("server").hidden = on;
-  document.getElementById("srvname").hidden = on;
-};
-document.getElementById("srvname").onclick = () => {
-  const s = servers.servers.find(x => x.server_id === state.server); if (!s) return;
-  const input = document.getElementById("srvinput");
-  input.value = s.name || "";
-  srvEditing(true);
-  input.focus();
-};
-document.getElementById("srvcancel").onclick = () => srvEditing(false);
 // Marks (or unmarks) the open server as the World Market, for when it isn't recognised on its own.
 document.getElementById("srvworld").onclick = async () => {
   if (!state.server) return;
@@ -160,34 +142,58 @@ document.getElementById("srvworld").onclick = async () => {
 };
 document.getElementById("srvsave").onclick = () => {
   const name = document.getElementById("srvinput").value.trim();
-  srvEditing(false);
   if (name && state.server) post("/api/server-name", { server_id: state.server, name }, t("Sunucu adı kaydedildi"));
 };
-document.getElementById("srvinput").onkeydown = e => {
-  if (e.key === "Enter") document.getElementById("srvsave").click();
-  if (e.key === "Escape") { e.stopPropagation(); srvEditing(false); }
-};
+document.getElementById("srvinput").onkeydown = e => { if (e.key === "Enter") document.getElementById("srvsave").click(); };
 scrim.onclick = closeDrawer;
 document.getElementById("hideBtn").onclick = openHide;
 const filterPanel = document.getElementById("filterPanel"), filterBtn = document.getElementById("filterBtn");
 const showFilters = on => { filterPanel.hidden = !on; filterBtn.setAttribute("aria-expanded", on); };
 filterBtn.onclick = e => { e.stopPropagation(); showFilters(filterPanel.hidden); };
 document.addEventListener("click", e => { if (!filterPanel.hidden && !e.target.closest(".filterbox")) showFilters(false); });
-const syncPanel = document.getElementById("syncPanel"), syncBtn = document.getElementById("sync");
-const showSync = on => { syncPanel.hidden = !on; syncBtn.setAttribute("aria-expanded", on); };
-syncBtn.onclick = e => { e.stopPropagation(); showSync(syncPanel.hidden); };
-document.addEventListener("click", e => { if (!syncPanel.hidden && !e.target.closest(".syncbox")) showSync(false); });
+const setPanel = document.getElementById("setPanel"), setBtn = document.getElementById("setBtn");
+const showSettings = on => {
+  if (on) document.getElementById("srvinput").value = servers.servers.find(s => s.server_id === state.server)?.name || "";
+  setPanel.hidden = !on; setBtn.setAttribute("aria-expanded", on);
+};
+setBtn.onclick = () => showSettings(setPanel.hidden);
+document.addEventListener("click", e => { if (!setPanel.hidden && !e.target.closest(".setbox")) showSettings(false); });
 document.getElementById("syncOn").onchange = async e => {
   await post("/api/sync", { enabled: e.target.checked }, t(e.target.checked ? "Ortak veri açıldı" : "Ortak veri kapatıldı"));
 };
 document.getElementById("hideModal").onclick = e => { if (e.target.id === "hideModal") closeHide(); };
+const modalOpen = () => document.getElementById("hideModal").classList.contains("on");
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (!filterPanel.hidden) return showFilters(false);
-  if (!syncPanel.hidden) return showSync(false);
-  if (document.getElementById("hideModal").classList.contains("on")) closeHide();
+  if (!filterPanel.hidden) { showFilters(false); return filterBtn.focus(); }
+  if (!setPanel.hidden) { showSettings(false); return setBtn.focus(); }
+  if (modalOpen()) closeHide();
   else if (selected) closeDrawer();
+  else if (e.target.id === "q") e.target.blur();
 });
+// "/" jumps to the search box; from there or from a row the arrow keys walk the list and Enter opens the item.
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || selected || modalOpen()) return;
+  const typing = e.target.matches("input, select, textarea");
+  if (e.key === "/" && !typing) {
+    e.preventDefault();
+    const q = document.getElementById("q"); q.focus(); q.select();
+    return;
+  }
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], row = e.target.matches("tr[data-key]") ? e.target : null;
+  if (step && (row || (step === 1 && e.target.id === "q"))) {
+    e.preventDefault();
+    const rows = rowsShown();
+    focusRow(row ? rows[rows.indexOf(row) + step] : rows[0], true);
+  } else if (e.key === "Enter" && (row || e.target.matches("th[data-col]"))) e.target.click();
+});
+
+// The table headers stick right under the page header, whose height changes with the window.
+new ResizeObserver(([x]) => {
+  document.documentElement.style.setProperty("--head-h", x.target.offsetHeight + "px");
+  dressTables();
+}).observe(document.querySelector("header"));
+document.fonts?.ready.then(dressTables);
 
 function applyLang() {
   setLocale(state.lang);

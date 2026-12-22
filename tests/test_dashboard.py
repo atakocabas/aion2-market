@@ -1,7 +1,10 @@
 import http.client
 import json
+import re
 import threading
+from html.parser import HTMLParser
 from http.server import ThreadingHTTPServer
+from importlib import resources
 from pathlib import Path
 
 import pytest
@@ -542,3 +545,32 @@ def test_says_where_the_newest_price_came_from():
 def test_inventory_page_counts_the_warehouse_by_default():
     core = (Path(dashboard.__file__).parent / "web" / "core.js").read_text(encoding="utf-8")
     assert 'INV_PLACES.includes(state.invPlace) ? state.invPlace : "all"' in core
+
+
+def _web(name: str) -> str:
+    return resources.files("aion2market").joinpath("web", name).read_text(encoding="utf-8")
+
+
+def test_scripts_only_look_up_elements_that_exist():
+    scripts = "".join(_web(n) for n in ("core.js", "pages.js", "views.js", "detail.js", "tooltip.js", "main.js"))
+    known = set(re.findall(r'\bid="([\w-]+)"', _web("index.html") + scripts))
+    known |= set(re.findall(r'\.id = "([\w-]+)"', scripts))
+    used = set(re.findall(r'getElementById\("([\w-]+)"\)', scripts))
+    assert used - known == set()
+
+
+def test_page_texts_have_an_english_translation():
+    texts: set[str] = set()
+
+    class Texts(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            texts.update(v for k, v in attrs if k in ("title", "placeholder", "aria-label") and v)
+
+        def handle_data(self, data):
+            texts.add(data.strip())
+
+    Texts().feed(_web("index.html"))
+    same = {"Aion 2 Market", "Aion", "Market", "TR", "EN", "Türkçe", "English", "Enter", "Esc", "__VERSION__"}
+    words = {x for x in texts - same if re.search(r"[^\W\d_]{2}", x)}
+    i18n = _web("i18n.js")
+    assert {x for x in words if f'"{x}":' not in i18n} == set()

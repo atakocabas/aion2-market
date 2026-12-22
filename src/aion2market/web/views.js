@@ -48,23 +48,28 @@ function renderCraft() {
   if (state.craftProf && !profs.includes(state.craftProf)) state.craftProf = "";
   const profBox = document.getElementById("craftProf");
   profBox.innerHTML = ["", ...profs].map(p => `<button data-prof="${p}" class="${(state.craftProf || "") === p ? "on" : ""}">${p ? esc(p) : t("Hepsi")}</button>`).join("");
-  profBox.onclick = e => { const b = e.target.closest("button[data-prof]"); if (b) { state.craftProf = b.dataset.prof; renderCraft(); } };
+  profBox.onclick = e => { const b = e.target.closest("button[data-prof]"); if (b) { state.craftProf = b.dataset.prof; save(); render(); } };
   const inProf = x => !state.craftProf || x.profession === state.craftProf;
-  const best = craftData.best_sales.filter(inProf);
+  // Search looks at the product and at what it is made of.
+  const q = state.q.trim().toLocaleLowerCase("tr");
+  const hit = (...names) => !q || names.some(n => (n || "").toLocaleLowerCase("tr").includes(q));
+  const mats = x => (x.materials || []).map(m => m.name);
+  const noHit = text => q ? t("Aramana uyan üretim yok.") : text;
+  const best = craftData.best_sales.filter(x => inProf(x) && hit(x.name, x.slot));
   document.getElementById("craftBest").innerHTML = best.length
     ? best.slice(0, 12).map(x => `<tr data-key="${x.item_key}">
         <td class="l">${named(x)}${thinMark(x)}</td><td class="muted">${x.step ? t("{0} · {1}. adım", x.slot, x.step) : esc(x.slot)}</td>
         <td>${x.step ? approx(x.craft_cost) : money(x.craft_cost)}${npcMark(x)}</td><td class="price">${craftPrice(x)}</td>
         <td>${profitCell(x.sell_profit, !!x.step)}<span class="save">${pct(x.profit_pct)}</span></td></tr>`).join("")
-    : `<tr><td colspan="5" class="empty">${t("Şu an üretip satınca kâr eden kademe yok.")}</td></tr>`;
-  const singles = (craftData.recipes || []).filter(inProf);
+    : `<tr><td colspan="5" class="empty">${noHit(t("Şu an üretip satınca kâr eden kademe yok."))}</td></tr>`;
+  const singles = (craftData.recipes || []).filter(x => inProf(x) && hit(x.name, x.category, ...mats(x)));
   document.getElementById("craftSingles").innerHTML = singles.length ? singles.map(r => `<tr data-key="${r.item_key}">
       <td class="l">${named(r)}<div class="mats">${r.materials.map(matLine).join("")}</div></td>
       <td class="muted">${esc(r.category || r.profession)}<span class="save">${t("Mastery {0}", r.mastery)}${r.qty > 1 ? " · ×" + r.qty : ""}</span></td>
       <td>${money(r.cost)}${npcMark(r)}${r.qty > 1 && r.unit_cost != null ? `<span class="save">${t("adet {0}", fmt(r.unit_cost))}</span>` : ""}</td>
       <td class="price">${craftPrice(r)}</td><td>${money(r.revenue)}</td>
       <td>${profitCell(r.profit)}${r.profit_pct != null ? `<span class="save">${pct(r.profit_pct)}</span>` : ""}</td></tr>`).join("")
-    : `<tr><td colspan="6" class="empty">${t("Bu meslekte tek adımlı tarif yok.")}</td></tr>`;
+    : `<tr><td colspan="6" class="empty">${noHit(t("Bu meslekte tek adımlı tarif yok."))}</td></tr>`;
   // every attempt also uses up one item of the tier before
   const prevLine = p => p && p.exact_cost != null ? matLine({ item_key: p.item_key, name: p.name, qty: 1, price: p.exact_cost,
     icon: p.icon, grade_name: p.grade_name, via: p.best === "craft" ? "craft" : p.buy_world ? "world" : "market" }) : "";
@@ -77,7 +82,10 @@ function renderCraft() {
       <td>${x.bound ? `<span class="na" title="${t("Transfer ile yapılan item karaktere bağlanır, satılamaz.")}">${t("satılamaz")}</span>` : profitCell(x.sell_profit, true)}${
         x.by_succession && x.sell_profit != null ? `<span class="save" title="${t("Transfer ile yapılan item karaktere bağlanır, satılamaz. Kâr, kombo yolunun maliyetiyle hesaplanır.")}">${t("komboyla ≈{0}", fmt(x.sell_cost))}</span>` : ""}</td></tr>`;
   const lastProfit = c => { const st = c.steps.filter(s => !s.result.bound).pop(); return !st ? [] : [st.result, st.normal_result].map(x => x && x.sell_profit).filter(v => v != null); };
-  document.getElementById("craftChains").innerHTML = craftData.chains.filter(inProf).map(c => `<details class="chain"${(state.craftOpen || {})[c.slot] ? " open" : ""} data-slot="${esc(c.slot)}">
+  const chains = craftData.chains.filter(c => inProf(c) &&
+    hit(c.slot, ...c.steps.flatMap(s => [s.result.name, s.normal_result && s.normal_result.name, ...mats(s)])));
+  document.getElementById("craftChains").innerHTML = !chains.length ? `<div class="empty">${noHit(t("Bu meslekte ekipman zinciri yok."))}</div>`
+    : chains.map(c => `<details class="chain"${(state.craftOpen || {})[c.slot] ? " open" : ""} data-slot="${esc(c.slot)}">
       <summary><div class="ch"><h2>${esc(c.slot)}</h2><span class="muted">${esc(c.profession)}</span><span class="route">${t("En ucuz yol: {0}", esc(c.route))}</span>
         ${lastProfit(c).length ? `<span class="muted">${t("son satılabilir adım üret-sat: {0}", lastProfit(c).map(v => "≈" + (v > 0 ? "+" : "") + fmt(v)).join(" / "))}</span>` : ""}${npcMark(c)}</div></summary>
       <div class="tablebox"><table class="deals">
@@ -88,6 +96,7 @@ function renderCraft() {
       </table></div></details>`).join("");
   document.querySelectorAll("#craftChains details.chain").forEach(d => d.ontoggle = () => {
     state.craftOpen = { ...(state.craftOpen || {}), [d.dataset.slot]: d.open };
+    dressTables();
   });
 }
 
@@ -103,12 +112,12 @@ function swapPageFilters(from, to) {
   state.pageFilters = state.pageFilters || {};
   state.pageFilters[from] = Object.fromEntries(Object.keys(PAGE_FILTERS).map(k => [k, state[k]]));
   Object.assign(state, PAGE_FILTERS, state.pageFilters[to]);
-  document.getElementById("q").value = state.q;
-  document.getElementById("cat").value = state.cat;
-  document.getElementById("minc").value = state.minc;
-  document.getElementById("favOnly").checked = !!state.favOnly;
-  syncCatReset();
+  syncFilterInputs();
 }
+
+// Until a page's first data arrives its tables would claim there is nothing to show.
+const loaded = new Set();
+const showLoading = () => document.body.classList.toggle("loading", !loaded.has(state.view));
 
 function setView(v) {
   swapPageFilters(state.view, v);
@@ -116,9 +125,11 @@ function setView(v) {
   const deals = v === "deals", craft = v === "craft", inv = v === "inv", sales = v === "sales", fav = v === "fav";
   const changes = !deals && !craft && !inv && !sales && !fav;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
+  document.querySelector("#tabs .on").scrollIntoView({ block: "nearest", inline: "nearest" });    // the row scrolls sideways on phones
   document.getElementById("changesView").hidden = !changes;
   document.getElementById("cards").hidden = !changes;
-  document.getElementById("toolbar").hidden = craft;
+  document.getElementById("cat").hidden = document.querySelector(".filterbox").hidden = craft;
+  showLoading();
   document.getElementById("craftView").hidden = !craft;
   document.getElementById("dealsView").hidden = !deals;
   document.getElementById("invView").hidden = !inv;
@@ -192,7 +203,7 @@ function renderCards(rows) {
 
 // One explanation of the World Market comparison, appended to each page's help text.
 const worldHelp = () => servers.world == null
-  ? " " + t("Dünya marketi henüz görülmedi: oyunda dünya marketini bir kez açınca fiyatları gelir ve her sayfada sunucu marketiyle karşılaştırılır. Kendi bulamazsa sağ üstte o sunucuyu seçip 🌐 ile işaretleyebilirsin.")
+  ? " " + t("Dünya marketi henüz görülmedi: oyunda dünya marketini bir kez açınca fiyatları gelir ve her sayfada sunucu marketiyle karşılaştırılır. Kendi bulamazsa sağ üstte o sunucuyu seçip ayarlardan işaretleyebilirsin.")
   : " " + t("Dünya marketi karşılaştırması: alırken iki markette de vergi yok, sadece fiyat karşılaştırılır. Satarken sunucu marketi {0}, dünya marketi {1} keser; hangisinin eline daha çok bıraktığı buna göre hesaplanır.",
             pctRaw(serverFee()), pctRaw(worldFee()));
 
@@ -206,28 +217,32 @@ async function loadServers() {
   const sel = document.getElementById("server");
   sel.innerHTML = servers.servers.map(s => `<option value="${s.server_id}">${esc(serverLabel(s))}</option>`).join("");
   sel.value = state.server ?? "";
-  document.querySelector("header .server").hidden = servers.servers.length < 2;
+  sel.hidden = document.getElementById("srvBox").hidden = servers.servers.length < 2;
   const wb = document.getElementById("srvworld"), isWorld = servers.world != null && servers.world === state.server;
   wb.classList.toggle("on", isWorld);
-  wb.title = t(isWorld ? "Dünya marketi işaretini kaldır" : "Bu sunucuyu dünya marketi olarak işaretle");
+  wb.textContent = "🌐 " + t(isWorld ? "Dünya marketi işaretini kaldır" : "Bu sunucuyu dünya marketi olarak işaretle");
   const sy = servers.sync || {}, el = document.getElementById("sync");
-  el.parentElement.hidden = !sy.configured;           // no shared store built in: nothing to switch
+  document.getElementById("syncBox").hidden = !sy.configured;           // no shared store built in: nothing to switch
   el.className = "sync" + (!sy.enabled ? "" : sy.last_error ? " err" : sy.last_ok ? " ok" : "");
   el.textContent = !sy.enabled ? t("Ortak veri: kapalı")
     : sy.last_error ? t("Ortak veri hatası: {0}", sy.last_error)
     : sy.last_ok ? t("Ortak veri: eşitlendi {0}", ago(sy.last_ok)) : t("Ortak veri: bekleniyor");
-  el.title = t("Ortak veri ayarı");
   document.getElementById("syncOn").checked = !!sy.enabled;
   const np = servers.npcap || {}, nel = document.getElementById("npcap");
   const broken = np.installed && np.error;
-  nel.className = "npcap " + (broken ? "err" : np.installed ? "ok" : "off");
-  nel.textContent = broken ? t("Canlı kayıt çalışmıyor")
-    : np.installed ? t("Npcap kurulumu aktif") : t("Npcap kurulu değil · indir");
-  nel.title = (broken ? t("Canlı kayıt çalışmıyor: {0}", np.error)
+  // Fine: one line in the settings. Missing or broken: also a notice in the header.
+  const text = broken ? t("Canlı kayıt çalışmıyor") : np.installed ? t("Npcap kurulumu aktif") : t("Npcap kurulu değil · indir");
+  const why = (broken ? t("Canlı kayıt çalışmıyor: {0}", np.error)
     : np.installed ? t("Oyunda açtığın pazar aramaları anında kaydediliyor.")
     : t("Npcap kurarsan oyunda açtığın pazar aramaları anında kaydedilir; en güncel fiyatlar böyle gelir."))
     + (np.names_error ? "\n" + t("Item adları NCSOFT'tan alınamıyor ({0}); ortak veriden gelmesi bekleniyor.", np.names_error) : "");
+  nel.hidden = np.installed && !broken;
+  nel.className = "alert" + (broken ? " err" : "");
+  nel.textContent = text; nel.title = why;
   if (np.installed) nel.removeAttribute("href"); else nel.href = np.url;
+  const live = document.getElementById("live");
+  live.className = "live " + (broken ? "err" : np.installed ? "ok" : "");
+  live.textContent = np.installed ? why : text;
   const up = servers.update || {}, uel = document.getElementById("update");
   uel.hidden = !up.available;
   if (up.available) {
@@ -248,27 +263,43 @@ function showSource() {
   const el = document.getElementById("source"), o = data.latest_origin;
   el.textContent = o ? t("Son veri: {0} · {1}", t(ORIGIN_LABEL[o] || o), fmtTime(data.latest)) : t("Son veri: henüz yok");
   el.title = o ? t(ORIGIN_HELP[o] || "") + "\n" + ago(data.latest) : "";
+  // Prices older than a day may no longer hold: the age in the header turns yellow.
+  setFresh(data.latest ? ago(data.latest) : t("Veri yok"), !data.latest || Date.now() / 1000 - data.latest > 86400 ? "old" : "ok",
+           el.textContent + "\n" + t("Yenile"));
+}
+function setFresh(text, cls, title) {
+  document.getElementById("fresh").textContent = text;
+  const b = document.getElementById("refresh");
+  b.className = "btn fresh " + cls;
+  b.title = title;
 }
 
 async function refresh() {
+  const view = state.view, btn = document.getElementById("refresh");
+  btn.classList.add("busy");
   try {
     await loadServers();
     exclude = (await (await fetch("/api/settings", { cache: "no-store" })).json()).exclude;
     const qs = "?lang=" + LANG + (state.server ? "&server=" + state.server : "");
     const r = await fetch(`/api/items${qs}`, { cache: "no-store" });
     data = await r.json();
-    if (state.view === "deals") dealsData = await (await fetch(`/api/deals${qs}`, { cache: "no-store" })).json();
-    if (state.view === "craft") craftData = await (await fetch(`/api/crafting${qs}`, { cache: "no-store" })).json();
-    if (state.view === "inv" || state.view === "fav") invData =await (await fetch(`/api/inventory${qs}${invPlaceQs()}`, { cache: "no-store" })).json();
-    if (state.view === "sales") salesData = await loadSales(qs);
+    if (view === "deals") dealsData = await (await fetch(`/api/deals${qs}`, { cache: "no-store" })).json();
+    if (view === "craft") craftData = await (await fetch(`/api/crafting${qs}`, { cache: "no-store" })).json();
+    if (view === "inv" || view === "fav") invData = await (await fetch(`/api/inventory${qs}${invPlaceQs()}`, { cache: "no-store" })).json();
+    if (view === "sales") salesData = await loadSales(qs);
+    loaded.add(view);
+    showLoading();
     fillCategories();
     document.getElementById("status").textContent = t("Güncellendi {0}", new Date().toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
     showSource();
     render();
     if (selected) openItem(selected, true);
   } catch (e) {
-    document.getElementById("status").textContent = t("Sunucuya ulaşılamıyor");
+    const msg = t("Sunucuya ulaşılamıyor");
+    document.getElementById("status").textContent = document.getElementById("loadmsg").textContent = msg;
+    setFresh(t("Bağlantı yok"), "err", msg);
   }
+  btn.classList.remove("busy");
 }
 
 // A failing sales endpoint only empties the sales page; the rest of the dashboard keeps updating.
@@ -290,12 +321,5 @@ function fillCategories() {
   sel.innerHTML = `<option value="">${t("Tüm kategoriler")}</option>` +
     cats.map(c => `<option value="${esc(c)}">${esc(c)} (${counts[c]})</option>`).join("");
   sel.value = cats.includes(state.cat) ? state.cat : "";
-  syncCatReset();
-}
-
-function syncCatReset() {
-  const sel = document.getElementById("cat");
-  document.getElementById("catReset").hidden = !sel.value;
   sel.classList.toggle("on", !!sel.value);
 }
-

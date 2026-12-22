@@ -29,6 +29,7 @@ function confirmSafe(msg) {
 }
 
 function render() {
+  const focus = rememberFocus();
   if (state.view === "deals") renderDeals();
   else if (state.view === "craft") renderCraft();
   else if (state.view === "inv") renderInventory();
@@ -44,6 +45,85 @@ function render() {
   const fb = document.getElementById("filterBtn");
   fb.textContent = active ? `${t("Filtreler")} · ${active}` : t("Filtreler");
   fb.classList.toggle("on", active > 0);
+  renderChips();
+  dressTables();
+  focus();
+}
+
+/* ---------- active filters ---------- */
+// Everything narrowing the open page's list: [label, state key, its neutral value].
+function activeFilters() {
+  const v = state.view, craft = v === "craft", changes = !["deals", "craft", "inv", "sales", "fav"].includes(v);
+  const out = [];
+  if (state.q.trim()) out.push([`"${state.q.trim()}"`, "q", ""]);
+  if (craft) return out;                          // the crafting page only has the search box
+  if (state.cat) out.push([state.cat, "cat", ""]);
+  if (changes && state.dir !== "all") out.push([t(state.dir === "down" ? "Sadece düşenler" : "Sadece yükselenler"), "dir", "all"]);
+  if (state.minc > 0) out.push([`${t("Min. ilan")} ${state.minc}`, "minc", 0]);
+  if (changes && state.hideEmpty) out.push([t("İlanı olmayanları gizle"), "hideEmpty", false]);
+  if (v !== "fav" && state.favOnly) out.push([t("★ Sadece favoriler"), "favOnly", false]);
+  if (v === "deals" && state.hideSliding) out.push([t("Düşüşü sürenleri gizle"), "hideSliding", false]);
+  return out;
+}
+function syncFilterInputs() {
+  ["q", "cat", "dir", "minc"].forEach(id => { document.getElementById(id).value = state[id]; });
+  ["hideEmpty", "favOnly", "hideSliding"].forEach(id => { document.getElementById(id).checked = !!state[id]; });
+  document.getElementById("cat").classList.toggle("on", !!state.cat);
+}
+function clearFilters(list) {
+  list.forEach(([, key, neutral]) => { state[key] = neutral; });
+  save(); syncFilterInputs(); render();
+}
+function renderChips() {
+  const box = document.getElementById("fchips"), list = activeFilters();
+  box.hidden = !list.length;
+  box.innerHTML = list.map(([label], i) => `<button data-i="${i}" aria-label="${esc(t("{0} filtresini kaldır", label))}">${esc(label)}<span aria-hidden="true">✕</span></button>`).join("") +
+    (list.length > 1 ? `<button class="all" data-i="all">${t("Filtreleri temizle")}</button>` : "");
+  box.onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    clearFilters(b.dataset.i === "all" ? list : [list[+b.dataset.i]]);
+    document.getElementById("q").focus({ preventScroll: true });
+  };
+}
+
+/* ---------- tables: keyboard, sticky header, phone cards ---------- */
+const PHONE = window.matchMedia("(max-width: 720px)");
+const rowsShown = () => [...document.querySelectorAll("#views tr[data-key]")].filter(tr => tr.getClientRects().length);
+function dressTables() {
+  document.querySelectorAll("#views .tablebox").forEach(box => {
+    if (!box.getClientRects().length) return;
+    const table = box.querySelector("table"), heads = [...table.querySelectorAll("thead th")];
+    box.classList.toggle("fits", table.offsetWidth <= box.clientWidth);
+    heads.forEach(th => {
+      if (!th.dataset.col) return;
+      th.tabIndex = 0;
+      if (th.classList.contains("sorted")) th.setAttribute("aria-sort", th.textContent.includes("▲") ? "ascending" : "descending");
+    });
+    const first = table.querySelector("tbody tr[data-key]");
+    if (first) first.tabIndex = 0;                 // Tab reaches the list; the arrow keys move inside it
+    if (!PHONE.matches) return;
+    const labels = heads.map(th => th.firstChild ? th.firstChild.textContent : "");
+    table.querySelectorAll("tbody tr").forEach(tr => [...tr.cells].forEach((td, i) => { if (labels[i]) td.dataset.label = labels[i]; }));
+  });
+}
+// Every render rewrites the tables: returns a function that puts keyboard focus back on the same row or column.
+function rememberFocus() {
+  const el = document.activeElement, row = el?.closest?.("#views tr[data-key]"), th = el?.closest?.("#views th[data-col]");
+  if (row) {
+    const key = row.dataset.key, body = row.parentElement.id;
+    return () => focusRow(rowsShown().find(tr => tr.dataset.key === key && tr.parentElement.id === body));
+  }
+  if (th) {
+    const head = th.parentElement.id, col = th.dataset.col;
+    return () => document.querySelector(`#${head} [data-col="${col}"]`)?.focus({ preventScroll: true });
+  }
+  return () => {};
+}
+function focusRow(tr, scroll) {
+  if (!tr) return;
+  tr.tabIndex = 0;
+  tr.focus({ preventScroll: true });
+  if (scroll) tr.scrollIntoView({ block: "nearest" });
 }
 
 /* A "?" section for long explanations; stays open across re-renders. */

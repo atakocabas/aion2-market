@@ -127,6 +127,7 @@ Tüm itemleri ve fiyat değişimlerini gösteren yerel web sayfası. Sadece bu b
 - Arama (ad ya da kod), sadece düşenler/yükselenler, en az ilan sayısı, sadece adı olanlar filtreleri.
 - **⊘ Gizle:** görmek istemediğin itemleri listeden çıkarır. Kurallar nadirlik ve kategori birleşimiyle çalışır (ör. "Epic · tüm zırh"; oyundaki renkler: Common beyaz, Rare yeşil, Epic mavi, Unique sarı, Heroic turuncu); tek bir item da detay panelinden gizlenebilir. Ayar veritabanında (`meta` tablosu, `ui.exclude`) saklanır, tarayıcı değişse de kalır.
 - **Favoriler:** satırdaki ☆ yıldızına tıklamak item'ı favorilere (izleme listesine) ekler ya da çıkarır; "★ Sadece favoriler" kutusu listeyi süzer. Favoriye hedef fiyat detay panelinden verilir; hedef yoksa fiyat 7 gün ortalamasının %20 altına inince bildirim gelir.
+- **Klavye:** `/` arama kutusuna gider, ↑ ↓ satırlar arasında gezer, Enter detayı açar, Esc kapatır. Açık filtreler tablonun üstünde etiket olarak görünür, tıklayınca kalkar.
 - Satıra tıklayınca detay paneli: fiyat grafiği, ad verme, izleme listesine alma ve hedef fiyat, son aramadaki ilanlar.
 - Kayıtlar 7/30 günden kısaysa değişim eldeki en eski kayda göre hesaplanır ve `*` ile işaretlenir.
 - Aynı market açılışında saniyeler arayla gelen kayıtlar tek listeleme sayılır (5 dakika kuralı).
@@ -144,8 +145,8 @@ Geliştirirken `service run` + `dashboard` tarayıcıda kullanılır. Dağıtıl
 ```
 
 - Veriler `%LOCALAPPDATA%\aion2market` klasöründe durur (`market.db`, `app.log`). `--db` ya da `AION2_DB` ile değiştirilebilir.
-- Npcap yoksa uygulama yine açılır, ama canlı kayıt yapmaz; sadece arka plan kaynakları (item adları, ortak veri, aion2.exchange) çalışır. Sağ üstte "Npcap kurulumu aktif" ya da indirme bağlantısı görünür. Npcap varsa ve `SSLKEYLOGFILE` ayarlı değilse, ayarlamak için onay istenir; onaydan sonra Steam'in yeniden başlatılması gerekir.
-- Ortak veri: uygulama ilk açılışta ortak depodan kendi anahtarını alır ve fiyatları diğer kullanıcılarla dakikada bir eşitler; sağ üstteki "Ortak veri" yazısından kapatılabilir. Deponun kurulumu ve korumaları: [cloud/README.md](cloud/README.md).
+- Npcap yoksa uygulama yine açılır, ama canlı kayıt yapmaz; sadece arka plan kaynakları (item adları, ortak veri, aion2.exchange) çalışır. Bu durumda sağ üstte indirme bağlantısı görünür; canlı kaydın durumu ayarlar menüsünde yazar. Npcap varsa ve `SSLKEYLOGFILE` ayarlı değilse, ayarlamak için onay istenir; onaydan sonra Steam'in yeniden başlatılması gerekir.
+- Ortak veri: uygulama ilk açılışta ortak depodan kendi anahtarını alır ve fiyatları diğer kullanıcılarla dakikada bir eşitler; sağ üstteki ayarlar menüsünden kapatılabilir. Deponun kurulumu ve korumaları: [cloud/README.md](cloud/README.md).
 - Pencere kapanınca servis de durur.
 
 Exe'yi derlemek için:
@@ -250,7 +251,7 @@ Market yanıtlarında item adı yok; adlar NCSOFT'un herkese açık resmi item v
 
 ### Sunucular
 
-Fiyatlar marketin sunucu koduna (`game_server_id`, ör. 12306) göre ayrı tutulur. Arayüz, MCP araçları ve bildirimler varsayılan olarak senin oyun istemcinin en son kullandığı sunucuyu kullanır. Arayüzde sağ üstten başka sunucu seçilebilir ve ✎ ile sunucuya ad verilir. MCP'de `list_servers` ve fiyat araçlarının `server_id` parametresi var.
+Fiyatlar marketin sunucu koduna (`game_server_id`, ör. 12306) göre ayrı tutulur. Arayüz, MCP araçları ve bildirimler varsayılan olarak senin oyun istemcinin en son kullandığı sunucuyu kullanır. Arayüzde sağ üstten başka sunucu seçilebilir ve ayarlar menüsünden sunucuya ad verilir. MCP'de `list_servers` ve fiyat araçlarının `server_id` parametresi var.
 
 ### Dünya marketi (sunucu marketiyle karşılaştırma)
 
