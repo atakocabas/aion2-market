@@ -3,8 +3,10 @@
 At login the server sends opcode 0x5611: every stack the character owns as records of
     8 bytes id | u32 item key | u64 count | u8 container | u16 slot | more bytes (flags, ...)
 Records differ in length by item type, so instead of walking them we look for
-known market item keys and validate each hit: the two bytes before the key are
-zero and the count is sensible. Bytes that only look like a key fail that.
+known market item keys and validate each hit: the fixed zero bytes of the id, the
+count and the container are sensible. Bytes that only look like a key fail that.
+An id is u32 number | 0 | u16 count | 0, and that count grows while the server runs (reset by the
+Wednesday maintenance): early in the week it fits in one byte, by Sunday it needs both.
 Container 1 is the bag (stored), 15 the warehouse (stored separately), 11 equipped, 4 transient pickups, others unknown.
 
 During play 0x561b lists changed stacks: u8 n, then n records of
@@ -31,6 +33,7 @@ from .store import Store
 
 INVENTORY_OPCODE = 0x5611
 MAX_COUNT = 1_000_000
+MAX_CONTAINER = 63
 MAX_BUFFER = 8 * 1024 * 1024          # unparseable stream (joined mid-way): give up on it
 PENDING_SECONDS = 15.0                 # keep packets of not-yet-identified connections this long
 
@@ -54,7 +57,7 @@ def parse_login(payload: bytes, known_keys: set[int]) -> dict[bytes, Stack]:
     out: dict[bytes, Stack] = {}
     for i in range(10, len(payload) - 12):
         key = struct.unpack_from("<I", payload, i)[0]
-        if key not in known_keys or payload[i - 2] or payload[i - 1]:
+        if key not in known_keys or payload[i - 4] or payload[i - 1] or not 1 <= payload[i + 12] <= MAX_CONTAINER:
             continue
         count = struct.unpack_from("<Q", payload, i + 4)[0]
         if 0 < count < MAX_COUNT:
@@ -63,11 +66,11 @@ def parse_login(payload: bytes, known_keys: set[int]) -> dict[bytes, Stack]:
 
 
 def _change_at(payload: bytes, p: int) -> bool:
-    # p = start of the id: id bytes 3, 4, 6, 7 are zero, then a plausible key, count and container
-    if p + 23 > len(payload) or payload[p + 3] or payload[p + 4] or payload[p + 6] or payload[p + 7]:
+    # p = start of the id: id bytes 3, 4, 7 are zero, then a plausible key, count and container
+    if p + 23 > len(payload) or payload[p + 3] or payload[p + 4] or payload[p + 7]:
         return False
     key, count = struct.unpack_from("<IQ", payload, p + 8)
-    return 100_000_000 <= key < 1_000_000_000 and count < 2 ** 32 and 1 <= payload[p + 20] <= 63
+    return 100_000_000 <= key < 1_000_000_000 and count < 2 ** 32 and 1 <= payload[p + 20] <= MAX_CONTAINER
 
 
 def parse_changes(payload: bytes) -> list[tuple[int, bytes, Stack]]:

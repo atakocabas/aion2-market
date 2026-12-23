@@ -304,7 +304,8 @@ function renderInventory() {
   const empty = document.getElementById("invEmpty");
   empty.hidden = rows.length > 0;
   empty.textContent = t(place === "warehouse" && !invData.warehouse_ts ? "Depo henüz yok. Bir sonraki oyuna girişte dolar."
-    : !invData.ts ? "Envanter henüz yok. Oyuna giriş yaptığında kendiliğinden gelir." : "Filtrelere uyan item yok.");
+    : !invData.ts ? "Envanter henüz yok. Oyuna giriş yaptığında kendiliğinden gelir."
+    : !invData.items.length ? "Burada satılabilir item yok." : "Filtrelere uyan item yok.");
   const up = invData.unpriced || [];
   const invFoot = document.getElementById("invFoot");
   invFoot.innerHTML = help(invFoot, "Öneriler nasıl hesaplanıyor?",

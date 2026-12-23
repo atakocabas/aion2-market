@@ -251,20 +251,30 @@ class Store:
             raise ValueError(f"not a snapshot table: {table!r}")
         return table
 
-    def _set_snapshot(self, table: str, ts: float, items: dict[str, int]) -> None:
+    # An empty bag or warehouse has no rows, so the newest snapshot's time is also kept in meta.
+    def _snapshot_ts(self, table: str) -> float | None:
         t = self._snapshot_table(table)
-        self.db.executemany(f"INSERT OR REPLACE INTO {t} VALUES (?, ?, ?)", [(ts, k, c) for k, c in items.items()])
-        self.db.commit()
+        rows_ts = self.db.execute(f"SELECT MAX(ts) FROM {t}").fetchone()[0]
+        meta_ts = self.get_meta(f"{t}_ts")
+        return max((float(x) for x in (rows_ts, meta_ts) if x is not None), default=None)
+
+    def _write_snapshot(self, table: str, ts: float, items: dict[str, int], newest: float) -> None:
+        self.db.executemany(f"INSERT OR REPLACE INTO {table} VALUES (?, ?, ?)", [(ts, k, c) for k, c in items.items()])
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"{table}_ts", repr(newest)))
+
+    def _set_snapshot(self, table: str, ts: float, items: dict[str, int]) -> None:
+        t, last = self._snapshot_table(table), self._snapshot_ts(table)
+        with self.db:
+            self._write_snapshot(t, ts, items, ts if last is None else max(ts, last))
 
     def _update_snapshot(self, table: str, ts: float, items: dict[str, int]) -> None:
-        t = self._snapshot_table(table)
+        t, last = self._snapshot_table(table), self._snapshot_ts(table)
         with self.db:
-            self.db.execute(f"DELETE FROM {t} WHERE ts = (SELECT MAX(ts) FROM {t})")
-            self.db.executemany(f"INSERT OR REPLACE INTO {t} VALUES (?, ?, ?)", [(ts, k, c) for k, c in items.items()])
+            self.db.execute(f"DELETE FROM {t} WHERE ts = ?", (last,))
+            self._write_snapshot(t, ts, items, ts)
 
     def _latest_snapshot(self, table: str) -> tuple[float | None, dict[str, int]]:
-        t = self._snapshot_table(table)
-        ts = self.db.execute(f"SELECT MAX(ts) FROM {t}").fetchone()[0]
+        t, ts = self._snapshot_table(table), self._snapshot_ts(table)
         if ts is None:
             return None, {}
         return ts, dict(self.db.execute(f"SELECT item_key, count FROM {t} WHERE ts = ?", (ts,)).fetchall())
