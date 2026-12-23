@@ -182,3 +182,32 @@ def test_api_inventory_place_parameter(server):  # noqa: F811
     assert owned(get("?place=all")) == {"1": 7}
     bogus = get("?place=bogus")
     assert bogus["place"] == "bag" and owned(bogus) == {"1": 2} and bogus["warehouse_ts"] == NOW - 20
+
+
+def test_a_login_with_an_empty_bag_replaces_the_previous_bag():
+    s = Store(":memory:")
+    s.set_inventory(100.0, {"1": 5})
+    s.set_warehouse(100.0, {"2": 7})
+    s.set_inventory(200.0, {})
+    s.set_warehouse(200.0, {})
+    assert s.latest_inventory() == (200.0, {})
+    assert s.latest_warehouse() == (200.0, {})
+    # the first loot after that belongs to the new login; the older one stays in the history
+    s.update_inventory(210.0, {"9": 1})
+    assert s.latest_inventory() == (210.0, {"9": 1})
+    assert s.db.execute("SELECT ts, item_key FROM inventory ORDER BY ts").fetchall() == [(100.0, "1"), (210.0, "9")]
+
+
+def test_a_bag_emptied_while_playing_reads_as_empty():
+    s = Store(":memory:")
+    s.set_inventory(100.0, {"1": 5})
+    s.set_inventory(200.0, {"2": 3})
+    s.update_inventory(210.0, {})
+    assert s.latest_inventory() == (210.0, {})
+
+
+def test_importing_an_older_empty_inventory_keeps_the_newest():
+    s = Store(":memory:")
+    s.set_inventory(200.0, {"1": 5})
+    s.set_inventory(100.0, {})
+    assert s.latest_inventory() == (200.0, {"1": 5})

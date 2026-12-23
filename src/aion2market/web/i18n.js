@@ -20,6 +20,7 @@ const EN = {
   "Bir haftadır sürekli düşen itemlerin dibi daha aşağıda olabilir": "Items falling all week may not have bottomed yet",
   "Düşüşü sürenleri gizle": "Hide ongoing slides", "Görmek istemediğin itemleri gizle": "Hide items you don't want to see",
   "⊘ Gizle": "⊘ Hide", ", gösteriliyor": ", shown",
+  "Burada satılabilir item yok.": "Nothing sellable here.",
   "Ayarlar": "Settings", "Seçili sunucunun adı": "Name of the selected server", "Item ara": "Search items", "Kategori": "Category",
   "Fiyat yönü": "Price direction", "Satırlar arasında gez": "Move between rows", "Detayı aç": "Open details", "Sürüm": "Version",
   "{0} filtresini kaldır": "Remove filter {0}", "Filtreleri temizle": "Clear filters", "Veri yok": "No data",

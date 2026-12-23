@@ -231,3 +231,32 @@ def test_update_inventory_replaces_only_the_newest_snapshot():
     s.update_inventory(NOW, {"a": 3})
     assert s.latest_inventory() == (NOW, {"a": 3})
     assert _inventory_ts(s) == {NOW - 100, NOW}
+
+
+# --- ids late in the server's week -------------------------------------------------------------------
+# Bytes 5.. of an id count up while the server runs (reset by the Wednesday maintenance). The fixtures are
+# from a Thursday, when the count still fits in one byte; by Sunday most ids also use byte 6.
+
+def _late(payload: bytes, ids) -> bytes:
+    out = bytearray(payload)
+    for n, sid in enumerate(ids):
+        at = payload.find(sid)
+        while at >= 0:
+            out[at + 6] = 1 + n % 13
+            at = payload.find(sid, at + 8)
+    return bytes(out)
+
+
+def test_login_late_in_the_week_reads_every_stack():
+    login = inv.parse_login(_login(), KEYS)
+    late = inv.parse_login(_late(_login(), login), KEYS)
+    assert len(late) == len(login) and not set(late) & set(login)
+    for container in (inv.CONTAINER_INVENTORY, inv.CONTAINER_WAREHOUSE):
+        assert inv.totals(late, container) == inv.totals(login, container)
+
+
+@pytest.mark.parametrize("name", [c["file"] for c in MANIFEST["changes"]])
+def test_changes_late_in_the_week_read_the_same(name):
+    changes = inv.parse_changes(_bin(name))
+    late = inv.parse_changes(_late(_bin(name), dict.fromkeys(sid for _, sid, _ in changes)))
+    assert [(op, st) for op, _, st in late] == [(op, st) for op, _, st in changes]
