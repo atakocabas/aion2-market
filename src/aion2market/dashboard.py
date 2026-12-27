@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 import os
+import socket
 import statistics
 import time
 import urllib.parse
@@ -1036,6 +1037,11 @@ def db_path() -> Path:
     return Path(os.environ.get("AION2_DB") or PROJECT_ROOT / "data" / "market.db")
 
 
+# How much of a refused request is still read (and thrown away), and for how long at most.
+REFUSED_MAX_BYTES = 65_536
+REFUSED_MAX_SECONDS = 1.0
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "aion2market"
 
@@ -1053,6 +1059,24 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, data, status: int = 200) -> None:
         self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
+    def _refuse(self) -> None:
+        """403, then read what the client is still sending: closing with unread data resets the connection, and
+        Windows then drops the answer before the client has read it. The body is never looked at."""
+        self._send(HTTPStatus.FORBIDDEN, b"forbidden", "text/plain")
+        self.close_connection = True
+        deadline = time.monotonic() + REFUSED_MAX_SECONDS
+        left = REFUSED_MAX_BYTES
+        try:
+            self.connection.shutdown(socket.SHUT_WR)        # the answer is complete; the client closes its side
+            while left > 0 and (wait := deadline - time.monotonic()) > 0:
+                self.connection.settimeout(wait)
+                chunk = self.rfile.read1(min(left, 8192))
+                if not chunk:
+                    break
+                left -= len(chunk)
+        except OSError:                                     # timed out, or the client is already gone
+            pass
+
     def _host_ok(self) -> bool:
         # Blocks DNS-rebinding: only our own address may be used to reach us.
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
@@ -1060,7 +1084,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self._host_ok():
-            return self._send(HTTPStatus.FORBIDDEN, b"forbidden", "text/plain")
+            return self._refuse()
         path, _, query = self.path.partition("?")
         params = urllib.parse.parse_qs(query)
         server = params.get("server", [""])[0]
@@ -1117,7 +1141,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         # A JSON content type can't be sent cross-site without a CORS preflight, which we never allow.
         if not self._host_ok() or not (self.headers.get("Content-Type") or "").startswith("application/json"):
-            return self._send(HTTPStatus.FORBIDDEN, b"forbidden", "text/plain")
+            return self._refuse()
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10_000)) or b"{}")
             key = str(body.get("item_key", ""))
