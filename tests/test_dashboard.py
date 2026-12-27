@@ -1,7 +1,9 @@
 import http.client
 import json
 import re
+import socket
 import threading
+import time
 from html.parser import HTMLParser
 from http.server import ThreadingHTTPServer
 from importlib import resources
@@ -510,6 +512,44 @@ def test_cross_site_and_foreign_host_requests_are_refused(server):
     # form posts (no JSON content type) and DNS-rebinding hosts are rejected
     assert _req(port, "POST", "/api/name", {"item_key": "1", "name": "x"}, {"Content-Type": "text/plain"})[0] == 403
     assert _req(port, "GET", "/api/items", headers={"Host": "evil.example:8765"})[0] == 403
+
+
+def _refused_head(headers, length):
+    return f"POST /api/name HTTP/1.1\r\n{headers}\r\nContent-Length: {length}\r\n\r\n".encode()
+
+
+@pytest.mark.parametrize("headers", ["Host: 127.0.0.1\r\nContent-Type: text/plain",
+                                     "Host: evil.example:8765\r\nContent-Type: application/json"])
+def test_refused_post_gets_its_answer_when_the_body_arrives_late(server, headers):
+    # http.client sends the body after the headers. If the server has closed by then, Windows aborts the
+    # connection (WinError 10053) and the 403 is lost.
+    port, path = server
+    body = b'{"item_key": "1", "name": "x"}'
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as c:
+        c.sendall(_refused_head(headers, len(body)))
+        time.sleep(0.2)
+        c.sendall(body)
+        time.sleep(0.2)
+        answer = b""
+        while chunk := c.recv(4096):
+            answer += chunk
+    assert answer.startswith(b"HTTP/1.0 403") and answer.endswith(b"forbidden")
+    store = Store(path)
+    assert store.name("1") is None
+    store.close()
+
+
+@pytest.mark.parametrize("max_bytes, max_seconds", [(1000, 60.0), (10**9, 0.2)])
+def test_refused_post_is_only_read_up_to_a_limit(server, monkeypatch, max_bytes, max_seconds):
+    monkeypatch.setattr(dashboard, "REFUSED_MAX_BYTES", max_bytes)
+    monkeypatch.setattr(dashboard, "REFUSED_MAX_SECONDS", max_seconds)
+    port, _ = server
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as c:
+        c.sendall(_refused_head("Host: 127.0.0.1\r\nContent-Type: text/plain", 10**9))
+        with pytest.raises(ConnectionError):        # the server hangs up instead of reading on
+            for _ in range(500):
+                c.sendall(b"x" * 100)
+                time.sleep(0.01)
 
 
 @pytest.mark.parametrize("installed", [True, False])
