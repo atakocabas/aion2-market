@@ -422,11 +422,13 @@ def test_tooltip_endpoint(server, monkeypatch):
 
     iteminfo._tooltip_failed.clear()
     monkeypatch.setattr(iteminfo, "fetch", fake_fetch)
+    monkeypatch.setattr(iteminfo, "fetch_global", lambda key, timeout: {
+        "item_level": 62, "main_stats": [{"name": "Accuracy", "value": "150", "min": None}]})
     status, body = _req(port, "GET", "/api/tooltip/110230019?lang=en")
     t = json.loads(body)
     assert status == 200 and t["detail"] is True and t["name"] == "Star Dragon Lord Longsword"
     assert (t["item_level"], t["equip_level"], t["race"], t["manastone_slots"], t["godstone_slots"]) == \
-        (70, 45, "Asmodians", 4, None)
+        (62, 45, "Asmodians", 4, None)
     assert t["main_stats"] == [{"name": "Accuracy", "value": "150", "min": None}]
     assert json.loads(_req(port, "GET", "/api/tooltip/110230019")[1]) == t           # now from the database
     _req(port, "POST", "/api/name", {"item_key": "1", "name": "Benim"}, {"Content-Type": "application/json"})

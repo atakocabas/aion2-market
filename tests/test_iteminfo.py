@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -97,6 +98,7 @@ MANASTONE = {
 @pytest.fixture(autouse=True)
 def _no_remembered_failures():
     iteminfo._tooltip_failed.clear()
+    iteminfo._global_failed.clear()
 
 
 def _never(key):
@@ -143,15 +145,52 @@ def test_tooltip_of_equipment():
     s = _store()
     s.set_item_info("110230019", SWORD, 0)
     s.set_name("110230019", "Kılıcım")
-    assert iteminfo.tooltip(s, "110230019", fetcher=_never) == {
+    page = {"item_level": 62, "equip_level": 45, "max_enchant": 15, "max_exceed": 3, "manastone_slots": 4,
+            "godstone_slots": 1, "main_stats": [{"name": "Attack", "value": "317", "min": "254"}],
+            "sub_stats": [{"name": "Might", "value": "27", "min": "17"}], "sub_stat_count": 5}
+    assert iteminfo.tooltip(s, "110230019", fetcher=_never, global_fetcher=lambda key: page) == {
         "item_key": "110230019", "name": "Kılıcım", "official_name": "Star Dragon Lord Longsword",
         "grade_name": "Unique", "category": "Longsword", "type": "Equip", "icon": "https://assets.example/sword.png",
-        "detail": True, "item_level": 70, "equip_level": 45, "race": "Asmodians", "classes": ["Templar"],
-        "desc": None, "tradable": True, "enchantable": True, "max_enchant": 15, "max_exceed": 5,
+        "detail": True, "item_level": 62, "equip_level": 45, "race": "Asmodians", "classes": ["Templar"],
+        "desc": None, "tradable": True, "enchantable": True, "max_enchant": 15, "max_exceed": 3,
         "manastone_slots": 4, "godstone_slots": 1,
-        "main_stats": [{"name": "Attack", "value": "355", "min": "284"},
-                       {"name": "PvE Damage Boost", "value": "5%", "min": None}],
-        "sub_stats": [{"name": "Might", "value": "68", "min": "53"}], "sub_stat_count": 5, "sources": ["Crafting"]}
+        "main_stats": [{"name": "Attack", "value": "317", "min": "254"}],
+        "sub_stats": [{"name": "Might", "value": "27", "min": "17"}], "sub_stat_count": 5, "sources": ["Crafting"]}
+
+
+def test_global_page_of_the_star_dragon_lord_ring():
+    page = (Path(__file__).parent / "fixtures" / "aion2app_star_dragon_lord_ring.html").read_text(encoding="utf-8")
+    g = iteminfo.parse_global(page)
+    assert set(g) == set(iteminfo.GLOBAL_FIELDS)
+    assert (g["item_level"], g["equip_level"], g["max_enchant"], g["max_exceed"]) == (62, 45, 15, 3)
+    assert (g["manastone_slots"], g["godstone_slots"], g["sub_stat_count"]) == (4, None, 5)
+    assert g["main_stats"] == [{"name": "Defense", "value": "152", "min": None},
+                               {"name": "Attack", "value": "63", "min": None}]
+    assert len(g["sub_stats"]) == 15 and g["sub_stats"][0] == {"name": "Precision", "value": "13", "min": "5"}
+    assert iteminfo.parse_global("<html><section><h2>Details</h2></section></html>") is None
+
+
+def test_taiwan_values_stored_earlier_are_replaced_once_and_never_shown():
+    s = _store()
+    s.set_item_info("110230019", SWORD, 0)                         # level 70 there, 62 on Global
+    calls = []
+
+    def down(key):
+        calls.append(key)
+        raise OSError("down")
+
+    def up(key):
+        calls.append(key)
+        return {"item_level": 62, "main_stats": [{"name": "Attack", "value": "317", "min": "254"}]}
+
+    t = iteminfo.tooltip(s, "110230019", fetcher=_never, global_fetcher=down, now=1000.0)
+    assert t["detail"] is False and t["item_level"] is None and t["main_stats"] == [] and t["race"] == "Asmodians"
+    iteminfo.tooltip(s, "110230019", fetcher=_never, global_fetcher=down, now=1300.0)
+    assert len(calls) == 1                                         # not asked again on every hover
+    later = 1000.0 + iteminfo.TOOLTIP_RETRY_AFTER
+    t = iteminfo.tooltip(s, "110230019", fetcher=_never, global_fetcher=up, now=later)
+    assert t["detail"] is True and t["item_level"] == 62 and "version" not in t
+    assert iteminfo.tooltip(s, "110230019", fetcher=_never, global_fetcher=_never) == t
 
 
 def test_tooltip_of_a_consumable_has_no_equipment_fields():
@@ -175,10 +214,10 @@ def test_tooltip_fetches_a_known_item_once_and_keeps_its_row():
 
     def fake(key):
         calls.append(key)
-        return dict(ODYLE, name="Renamed", level=3, tradable=True)
+        return dict(ODYLE, name="Renamed", desc="Ore", tradable=True)
 
     t = iteminfo.tooltip(s, "610610015", fetcher=fake)
-    assert t["detail"] and t["item_level"] == 3 and t["tradable"] is True
+    assert t["detail"] and t["desc"] == "Ore" and t["tradable"] is True
     assert t["official_name"] == "Pure Odyle"                      # only the detail is added to a known item
     assert iteminfo.tooltip(s, "610610015", fetcher=fake) == t and calls == ["610610015"]
     assert s.db.execute("SELECT rowid FROM item_info").fetchone()[0] == rowid      # sync won't upload it again
