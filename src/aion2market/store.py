@@ -364,11 +364,11 @@ class Store:
              json.dumps(item_detail(info), ensure_ascii=False) if info else None))
         self.db.commit()
 
-    def set_item_detail(self, item_key: str, info: dict) -> None:
+    def set_item_detail(self, item_key: str, detail: dict) -> None:
         """Add the detail to an item that already has official data. The row itself stays (same rowid),
         so sync doesn't upload the item again."""
         self.db.execute("UPDATE item_info SET detail = ? WHERE item_key = ? AND found = 1",
-                        (json.dumps(item_detail(info), ensure_ascii=False), item_key))
+                        (json.dumps(detail, ensure_ascii=False), item_key))
         self.db.commit()
 
     def item_info_for(self, item_key: str) -> dict | None:

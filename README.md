@@ -242,8 +242,10 @@ Sınırlar: kuşanılmış ekipman aynı mesajlarda gelir ama sayılmaz. Servis 
 
 Market yanıtlarında item adı yok; adlar NCSOFT'un herkese açık resmi item verisinden alınır:
 `https://tw.ncsoft.com/aion2/api/gameconst/item?id=<kod>&lang=en` (ad, nadirlik, kategori, ikon).
+Bu adres oyunun Tayvan sürümünü verir; item seviyesi ve statlar Global'de farklıdır (Star Dragon Lord Ring: Tayvan 70, Global 62).
+Bu yüzden item kartındaki seviye ve statlar, karta ilk bakıldığında `https://aion2.app/db/items/<kod>` sayfasından alınıp saklanır; alınamazsa boş kalır.
 
-- `service run` yeni görülen itemleri arka planda, yarım saniyede bir istekle sorgular (`--no-item-info` ile kapatılır). Bu, projenin dışarıya gönderdiği tek istektir; oyuna ya da oyun hesabına dokunmaz.
+- `service run` yeni görülen itemleri arka planda, yarım saniyede bir istekle sorgular (`--no-item-info` ile kapatılır). Oyuna ya da oyun hesabına dokunmaz.
 - Elle hepsini sorgulamak için: `.venv\Scripts\python -m aion2market.iteminfo`
 - Resmi veride olmayan kodlar (`id: 0` döner) bir hafta sonra yeniden denenir; bunlara arayüzden ad verebilirsin.
 - Senin verdiğin ad resmi adın önüne geçer. Arayüzde adı boş bırakıp kaydedersen resmi ada döner.
